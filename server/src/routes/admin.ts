@@ -15,6 +15,7 @@ import {
   verifyPassword,
 } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
+import { isOffline } from '../edition.js'
 import { createTenant } from '../tenant.js'
 
 const { platformAdmins, platformSettings, tenants, users, roles, terminals, receipts } = schema
@@ -27,7 +28,7 @@ const adminLoginRe = /^[a-z0-9._@+-]{3,64}$/
 
 /** Открыта ли самостоятельная регистрация брендов. ALLOW_REGISTER=false на сервере закрывает её всегда. */
 export async function registrationOpen(db: DB): Promise<boolean> {
-  if (process.env.ALLOW_REGISTER === 'false') return false
+  if (isOffline() || process.env.ALLOW_REGISTER === 'false') return false
   const [row] = await db.select().from(platformSettings).where(eq(platformSettings.key, 'allowRegister'))
   return row ? row.value === true : true
 }

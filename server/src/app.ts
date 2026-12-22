@@ -6,6 +6,8 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import { ZodError } from 'zod'
 import { getSecret, HttpError } from './auth.js'
 import type { DB } from './db/index.js'
+import { isOffline } from './edition.js'
+import { offlineRoutes } from './offline/routes.js'
 import { adminRoutes } from './routes/admin.js'
 import { authRoutes } from './routes/auth.js'
 import { brandRoutes } from './routes/brand.js'
@@ -22,17 +24,22 @@ import { reportRoutes } from './routes/reports.js'
 import { settingsRoutes } from './routes/settings.js'
 import { staffRoutes } from './routes/staff.js'
 
-export async function buildApp(db: DB) {
+export type AppOptions = { kassaDir?: string; panelDir?: string }
+
+export async function buildApp(db: DB, opts: AppOptions = {}) {
+  const offline = isOffline()
   const app = Fastify({ logger: process.env.NODE_ENV !== 'test' })
   // Панель и касса живут на других доменах (Vercel), поэтому изменения и удаления
   // нужно разрешить явно: по умолчанию @fastify/cors пропускает только GET, HEAD и POST.
   // Вход по токену в заголовке, а не по cookie, поэтому разрешать любой домен безопасно.
-  await app.register(cors, {
-    origin: true,
-    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Authorization', 'Content-Type'],
-    maxAge: 86400,
-  })
+  if (offline) onlyThisComputer(app)
+  else
+    await app.register(cors, {
+      origin: true,
+      methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
+      allowedHeaders: ['Authorization', 'Content-Type'],
+      maxAge: 86400,
+    })
   await app.register(jwt, { secret: getSecret() })
 
   app.setErrorHandler((err, _req, reply) => {
@@ -62,17 +69,51 @@ export async function buildApp(db: DB) {
   posRoutes(app, db)
   settingsRoutes(app, db)
   reportRoutes(app, db)
-  adminRoutes(app, db)
   financeRoutes(app, db)
   brandRoutes(app, db)
   supplyRoutes(app, db)
-  syncRoutes(app, db)
   terminalRoutes(app, db)
-  subscriptionRoutes(app, db)
-  telegramRoutes(app, db)
   paymentMethodRoutes(app, db)
-  serveKassa(app)
+  if (offline) offlineRoutes(app, db)
+  else {
+    // Функции, которым нужен интернет. В офлайн-версии этих адресов просто нет.
+    adminRoutes(app, db)
+    syncRoutes(app, db)
+    subscriptionRoutes(app, db)
+    telegramRoutes(app, db)
+  }
+  serveScreens(app, opts.kassaDir ?? process.env.KASSA_DIR, opts.panelDir)
   return app
+}
+
+const LOCAL_HOST = /^(127\.0\.0\.1|localhost)(:\d+)?$/i
+
+/** Страницы и скрипты — только из программы, запросы — только к ней же. */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ')
+
+/**
+ * Офлайн-версия отвечает только своим страницам. Сервер и так слушает 127.0.0.1, но чужой сайт,
+ * открытый в браузере на этом же компьютере, мог бы обратиться к нему через подставное имя (DNS rebinding).
+ */
+function onlyThisComputer(app: FastifyInstance) {
+  app.addHook('onRequest', async (req, reply) => {
+    const { host = '', origin } = req.headers
+    if (!LOCAL_HOST.test(host) || (origin !== undefined && origin !== `http://${host}`)) throw new HttpError(403, 'forbidden')
+    reply.header('Content-Security-Policy', CSP)
+    reply.header('X-Content-Type-Options', 'nosniff')
+    reply.header('Referrer-Policy', 'no-referrer')
+  })
 }
 
 const MIME: Record<string, string> = {
@@ -93,13 +134,19 @@ const MIME: Record<string, string> = {
 /**
  * Главный терминал сам отдаёт экран кассы (папка KASSA_DIR): без интернета сайт кассы недоступен,
  * а остальные кассы заведения открывают её по локальной сети с этого же адреса.
+ * В офлайн-версии рядом лежит и панель владельца — по адресу /panel/.
  */
-function serveKassa(app: FastifyInstance) {
-  const root = process.env.KASSA_DIR ? resolve(process.env.KASSA_DIR) : ''
-  if (!root || !existsSync(join(root, 'index.html'))) return
+function serveScreens(app: FastifyInstance, kassaDir?: string, panelDir?: string) {
+  const screen = (dir?: string) => (dir && existsSync(join(resolve(dir), 'index.html')) ? resolve(dir) : '')
+  const kassa = screen(kassaDir)
+  const panel = screen(panelDir)
+  if (!kassa && !panel) return
   app.setNotFoundHandler((req, reply) => {
-    const path = req.url.split('?')[0]
-    if (req.method !== 'GET' || path.startsWith('/api/')) return reply.status(404).send({ error: 'not_found' })
+    const url = req.url.split('?')[0]
+    const inPanel = !!panel && (url === '/panel' || url.startsWith('/panel/'))
+    const root = inPanel ? panel : kassa
+    const path = inPanel ? url.slice('/panel'.length) || '/' : url
+    if (!root || req.method !== 'GET' || url.startsWith('/api/')) return reply.status(404).send({ error: 'not_found' })
     let file = normalize(join(root, decodeURIComponent(path)))
     // Наружу из папки кассы не выходим; неизвестный адрес — это страница кассы.
     if (!(file + sep).startsWith(root + sep) || !existsSync(file) || !statSync(file).isFile()) file = join(root, 'index.html')

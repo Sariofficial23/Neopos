@@ -17,8 +17,8 @@ const migrationsFolder = process.env.MIGRATIONS_DIR ?? resolve(here, '../../driz
  * Если задан DATABASE_URL — подключаемся к настоящему PostgreSQL (боевой режим).
  * Иначе используем встроенный PGlite с файлами в server/data — ничего ставить не нужно.
  */
-export async function openDb(): Promise<DB> {
-  const url = process.env.DATABASE_URL
+export async function openDb(opts: { dir?: string; migrationsDir?: string } = {}): Promise<DB> {
+  const url = opts.dir ? undefined : process.env.DATABASE_URL
   if (url) {
     const pg = await import('pg')
     const { drizzle } = await import('drizzle-orm/node-postgres')
@@ -32,10 +32,10 @@ export async function openDb(): Promise<DB> {
     await migrate(db, { migrationsFolder })
     return db as unknown as DB
   }
-  const dir = process.env.PGLITE_DIR ?? resolve(here, '../../data/pglite')
+  const dir = opts.dir ?? process.env.PGLITE_DIR ?? resolve(here, '../../data/pglite')
   if (dir !== 'memory://') mkdirSync(dir, { recursive: true })
   const client = new PGlite(dir)
   const db = drizzlePglite(client, { schema })
-  await migratePglite(db, { migrationsFolder })
+  await migratePglite(db, { migrationsFolder: opts.migrationsDir ?? migrationsFolder })
   return db
 }

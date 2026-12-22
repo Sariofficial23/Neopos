@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { HttpError } from './auth.js'
+import { isOffline } from './edition.js'
 
 /**
  * ИИ-сводка для владельца: модель получает уже посчитанные программой цифры и пишет по ним короткий
@@ -9,7 +10,7 @@ import { HttpError } from './auth.js'
 
 const MODEL = 'claude-opus-5-5'
 
-export const aiConfigured = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN)
+export const aiConfigured = () => !isOffline() && !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN)
 
 let client: Anthropic | null = null
 
