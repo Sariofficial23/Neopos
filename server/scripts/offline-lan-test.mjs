@@ -38,9 +38,9 @@ for (const [dir, name] of [['kassa', 'KASSA'], ['panel', 'PANEL']]) {
   writeFileSync(join(tmp, dir, 'index.html'), `<!doctype html><title>${name}</title>`)
 }
 let out = ''
-const child = spawn(process.execPath, ['--import', 'tsx', 'src/offline/main.ts'], {
+const child = spawn(process.execPath, ['--import', 'tsx', 'scripts/offline-test-host.mjs'], {
   cwd: resolve(dirname(fileURLToPath(import.meta.url)), '..'),
-  env: { ...process.env, NODE_ENV: 'test', OFFLINE_DATA: join(tmp, 'data'), OFFLINE_LAN: '1', JWT_SECRET: randomBytes(32).toString('hex'), PORT: String(PORT), KASSA_DIR: join(tmp, 'kassa'), PANEL_DIR: join(tmp, 'panel') },
+  env: { ...process.env, NODE_ENV: 'test', OFFLINE_DATA: join(tmp, 'data'), JWT_SECRET: randomBytes(32).toString('hex'), PORT: String(PORT), KASSA_DIR: join(tmp, 'kassa'), PANEL_DIR: join(tmp, 'panel') },
   stdio: ['ignore', 'pipe', 'inherit'],
 })
 child.stdout.on('data', (d) => (out += d))
@@ -59,6 +59,10 @@ try {
   ok('foreign site name is refused', bad === 403)
 
   // ── Главный компьютер: заведение, сотрудники, меню, терминалы, принтеры ──
+  const code = /CODE (\S+)/.exec(out)?.[1]
+  ok('licence page is refused from the network', (await lan('GET', '/offline/license')).error === 'main_only' && (await lan('POST', '/offline/license', { code })).error === 'main_only')
+  await main('POST', '/offline/license', { code })
+  ok('terminal sees the licence state', (await lan('GET', '/offline/state')).license?.status === 'ok')
   const { deviceToken } = await main('POST', '/offline/setup', setup)
   const cred = { login: 'owner', password: setup.password }
   ok('panel login is refused from the network', (await lan('POST', '/auth/login', cred)).error === 'main_only')

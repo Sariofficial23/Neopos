@@ -16,6 +16,7 @@ process.env.DATABASE_URL = 'postgres://user:pw@db.example.com/neopos'
 process.env.TELEGRAM_BOT_TOKEN = 'fake'
 process.env.ANTHROPIC_API_KEY = 'fake'
 const { startCore } = await import('../src/offline/core.ts')
+const { license, code } = await import('./offline-test-license.mjs')
 
 let failed = 0
 const ok = (name, cond, extra = '') => {
@@ -30,7 +31,7 @@ for (const [name, dir] of [['KASSA', screens.kassaDir], ['PANEL', screens.panelD
   writeFileSync(join(dir, 'index.html'), `<!doctype html><title>${name}</title>`)
 }
 const PORT = 4471
-const opts = { dataDir: join(tmp, 'data'), secret: randomBytes(32).toString('hex'), port: PORT, ...screens }
+const opts = { dataDir: join(tmp, 'data'), secret: randomBytes(32).toString('hex'), port: PORT, license, ...screens }
 const ORIGIN = `http://127.0.0.1:${PORT}`
 const j = async (m, p, body, t) => {
   const r = await fetch(ORIGIN + '/api' + p, {
@@ -70,6 +71,7 @@ try {
   const setup = { venue: 'Offline Cafe', name: 'Owner', login: 'owner', password: randomBytes(9).toString('base64url'), pin: '4321', lang: 'ru' }
   ok('state: not set up', (await j('GET', '/offline/state')).setUp === false)
   ok('registration is closed', (await j('POST', '/auth/register', { ...setup })).s === 403)
+  ok('activation by code', (await j('POST', '/offline/license', { code })).status === 'ok')
   const two = await Promise.all([j('POST', '/offline/setup', setup), j('POST', '/offline/setup', { ...setup, login: 'other' })])
   ok('setup works exactly once', two.filter((r) => r.s === 200).length === 1 && two.filter((r) => r.s === 409).length === 1, two.map((r) => r.s).join())
   const { deviceToken } = two.find((r) => r.s === 200)

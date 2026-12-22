@@ -4,6 +4,9 @@ import net from 'node:net'
 import { join, resolve } from 'node:path'
 import { buildApp } from '../app.js'
 import { openDb } from '../db/index.js'
+import { LICENSE_PUBLIC_KEY } from './license-key.js'
+import { openLicense, type LicenseOptions } from './license.js'
+import { machineFingerprint } from './machine.js'
 import { installNetworkGuard, type BlockedRequest } from './network-guard.js'
 
 export const DEFAULT_PORT = 4470
@@ -20,6 +23,8 @@ export type CoreOptions = {
   kassaDir?: string
   panelDir?: string
   onBlocked?: (r: BlockedRequest) => void
+  /** Только для автотестов: свой ключ, отпечаток и часы. Из настроек и переменных окружения их задать нельзя. */
+  license?: Partial<LicenseOptions>
 }
 
 /** Переменные, которые увели бы сервер в облачный режим: в офлайн-версии их не должно быть. */
@@ -62,7 +67,10 @@ export async function startCore(o: CoreOptions) {
   try {
     const db = await openDb({ dir: join(o.dataDir, 'db'), migrationsDir: o.migrationsDir })
     undo.push(() => (db as unknown as { $client: { close(): Promise<void> } }).$client.close())
-    const app = await buildApp(db, { kassaDir: o.kassaDir, panelDir: o.panelDir })
+    const license = await openLicense(db, { publicKey: LICENSE_PUBLIC_KEY, fingerprint: machineFingerprint, ...o.license })
+    const clock = setInterval(() => void license.tick().catch(() => {}), 60_000)
+    undo.push(() => clearInterval(clock))
+    const app = await buildApp(db, { kassaDir: o.kassaDir, panelDir: o.panelDir, license })
     undo.push(() => app.close())
     const port = o.port ?? DEFAULT_PORT
     await app.listen({ port, host: o.lan ? '0.0.0.0' : '127.0.0.1' })
