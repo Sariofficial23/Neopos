@@ -10,7 +10,8 @@ export function offlineRoutes(app: FastifyInstance, db: DB) {
   const hasVenue = async () => (await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1)).length > 0
   let busy = false
 
-  app.get('/api/offline/state', async () => ({ setUp: await hasVenue() }))
+  // По этому ответу кассы находят главный компьютер в локальной сети.
+  app.get('/api/offline/state', async () => ({ app: 'neopos-offline', setUp: await hasVenue() }))
 
   // Панель спрашивает, показывать ли «Регистрацию».
   app.get('/api/meta/public', async () => ({ allowRegister: false }))

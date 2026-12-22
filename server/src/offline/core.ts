@@ -14,6 +14,8 @@ export type CoreOptions = {
   /** Секрет подписи токенов. Хранит его программа (safeStorage), ядро его никуда не пишет. */
   secret: string
   port?: number
+  /** Пускать остальные кассы заведения по локальной сети. Без этого сервер отвечает только своему компьютеру. */
+  lan?: boolean
   migrationsDir?: string
   kassaDir?: string
   panelDir?: string
@@ -63,8 +65,7 @@ export async function startCore(o: CoreOptions) {
     const app = await buildApp(db, { kassaDir: o.kassaDir, panelDir: o.panelDir })
     undo.push(() => app.close())
     const port = o.port ?? DEFAULT_PORT
-    // Только этот компьютер: с других адресов сервер недоступен.
-    await app.listen({ port, host: '127.0.0.1' })
+    await app.listen({ port, host: o.lan ? '0.0.0.0' : '127.0.0.1' })
     return { url: `http://127.0.0.1:${port}`, blocked, stop }
   } catch (err) {
     await stop()

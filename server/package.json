@@ -7,7 +7,7 @@
     "start": "tsx src/index.ts",
     "seed": "tsx src/seed.ts",
     "db:generate": "drizzle-kit generate",
-    "test:offline": "node --import tsx scripts/offline-core-test.mjs",
+    "test:offline": "node --import tsx scripts/offline-core-test.mjs && node scripts/offline-lan-test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

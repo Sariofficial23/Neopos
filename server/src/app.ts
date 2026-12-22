@@ -7,6 +7,8 @@ import { ZodError } from 'zod'
 import { getSecret, HttpError } from './auth.js'
 import type { DB } from './db/index.js'
 import { isOffline } from './edition.js'
+import { isLocalPeer } from './offline/lan.js'
+import { isLoopback } from './offline/network-guard.js'
 import { offlineRoutes } from './offline/routes.js'
 import { adminRoutes } from './routes/admin.js'
 import { authRoutes } from './routes/auth.js'
@@ -32,7 +34,7 @@ export async function buildApp(db: DB, opts: AppOptions = {}) {
   // Панель и касса живут на других доменах (Vercel), поэтому изменения и удаления
   // нужно разрешить явно: по умолчанию @fastify/cors пропускает только GET, HEAD и POST.
   // Вход по токену в заголовке, а не по cookie, поэтому разрешать любой домен безопасно.
-  if (offline) onlyThisComputer(app)
+  if (offline) onlyThisVenue(app)
   else
     await app.register(cors, {
       origin: true,
@@ -86,8 +88,6 @@ export async function buildApp(db: DB, opts: AppOptions = {}) {
   return app
 }
 
-const LOCAL_HOST = /^(127\.0\.0\.1|localhost)(:\d+)?$/i
-
 /** Страницы и скрипты — только из программы, запросы — только к ней же. */
 const CSP = [
   "default-src 'self'",
@@ -103,13 +103,20 @@ const CSP = [
 ].join('; ')
 
 /**
- * Офлайн-версия отвечает только своим страницам. Сервер и так слушает 127.0.0.1, но чужой сайт,
- * открытый в браузере на этом же компьютере, мог бы обратиться к нему через подставное имя (DNS rebinding).
+ * Офлайн-версия отвечает этому компьютеру и кассам в сети заведения — и только своим страницам.
+ * Обращаться можно лишь по адресу (не по имени): иначе чужой сайт, открытый в браузере на одном
+ * из компьютеров, мог бы добраться до сервера через подставное имя (DNS rebinding).
+ * Первая настройка и панель владельца — только на самом главном компьютере: по сети работает касса.
  */
-function onlyThisComputer(app: FastifyInstance) {
+const MAIN_ONLY = /^\/(panel(\/|$)|api\/(auth\/login|offline\/setup)(\/|$))/i
+
+function onlyThisVenue(app: FastifyInstance) {
   app.addHook('onRequest', async (req, reply) => {
     const { host = '', origin } = req.headers
-    if (!LOCAL_HOST.test(host) || (origin !== undefined && origin !== `http://${host}`)) throw new HttpError(403, 'forbidden')
+    if (!isLocalPeer(req.ip) || !isLocalPeer(host.replace(/:\d+$/, '')) || (origin !== undefined && origin !== `http://${host}`)) throw new HttpError(403, 'forbidden')
+    // Для API берём адрес найденного маршрута: запись вида /api/%61uth/login проверку не обойдёт.
+    const path = req.routeOptions.url ?? req.url.split('?')[0]
+    if (!isLoopback(req.ip) && MAIN_ONLY.test(path)) throw new HttpError(403, 'main_only')
     reply.header('Content-Security-Policy', CSP)
     reply.header('X-Content-Type-Options', 'nosniff')
     reply.header('Referrer-Policy', 'no-referrer')

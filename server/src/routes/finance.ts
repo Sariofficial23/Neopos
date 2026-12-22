@@ -3,6 +3,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { HttpError, makeAuthGuards } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
+import { isOffline } from '../edition.js'
+import { isLocalPeer } from '../offline/lan.js'
 
 const { financeCategories, printers, users, roles, departments } = schema
 const idParam = z.object({ id: z.string().uuid() })
@@ -75,7 +77,9 @@ const printerBody = z.object({
   ip: z
     .string()
     .trim()
-    .regex(/^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/, 'bad_ip'),
+    .regex(/^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/, 'bad_ip')
+    // Офлайн-версия печатает только внутри заведения: адрес из интернета принтером быть не может.
+    .refine((ip) => !isOffline() || isLocalPeer(ip), 'bad_ip'),
   port: z.number().int().min(1).max(65535).default(9100),
   width: z.union([z.literal(80), z.literal(58)]).default(80),
   departmentIds: z.array(z.string().uuid()).max(50).default([]),

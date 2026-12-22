@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { HttpError, makeAuthGuards } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
+import { isOffline } from '../edition.js'
 
 const { terminals, branches, users, roles } = schema
 
@@ -113,13 +114,16 @@ export function terminalRoutes(app: FastifyInstance, db: DB) {
     }
     if (device.kind !== 'device' || !device.did) throw new HttpError(401, 'device_not_activated')
     const rows = await db
-      .select({ id: terminals.id, name: terminals.name, lastSeenAt: terminals.lastSeenAt, syncAt: terminals.syncAt })
+      .select({ id: terminals.id, name: terminals.name, lastSeenAt: terminals.lastSeenAt, syncAt: terminals.syncAt, createdAt: terminals.createdAt })
       .from(terminals)
       .where(and(eq(terminals.tenantId, device.tid), eq(terminals.active, true)))
     const now = Date.now()
     // На главном терминале «главный» — тот, чьим токеном идёт обмен с облаком; в облаке — тот, кто недавно обменивался.
     let mainId: string | null = null
-    if (process.env.NEOPOS_LOCAL === '1') {
+    if (isOffline()) {
+      // Без интернета главный — тот компьютер, на котором заведение создали: его касса появилась первой.
+      mainId = rows.reduce<(typeof rows)[number] | null>((a, r) => (!a || r.createdAt < a.createdAt ? r : a), null)?.id ?? null
+    } else if (process.env.NEOPOS_LOCAL === '1') {
       try {
         mainId = JSON.parse(Buffer.from(String(process.env.SYNC_TOKEN).split('.')[1], 'base64url').toString()).did ?? null
       } catch {

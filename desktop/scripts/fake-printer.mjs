@@ -1,6 +1,6 @@
 // Имитация сетевого чекового принтера для проверки печати без железа.
 // Принимает ESC/POS на порту, проверяет команды и сохраняет каждый напечатанный чек в PNG.
-// Запуск: node desktop/scripts/fake-printer.mjs <порт> <папка для PNG>
+// Запуск: node desktop/scripts/fake-printer.mjs <порт> <папка для PNG> [адрес, по умолчанию 127.0.0.1]
 import { mkdirSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
@@ -8,6 +8,7 @@ import zlib from 'node:zlib'
 
 const port = Number(process.argv[2] ?? 9101)
 const outDir = process.argv[3] ?? '.'
+const host = process.argv[4] ?? '127.0.0.1'
 mkdirSync(outDir, { recursive: true })
 
 /** Чёрно-белая картинка (1 бит на точку) → PNG без сторонних библиотек. */
@@ -78,4 +79,4 @@ net
       console.log('JOB ' + JSON.stringify(report))
     })
   })
-  .listen(port, '127.0.0.1', () => console.log(`fake printer on 127.0.0.1:${port}`))
+  .listen(port, host, () => console.log(`fake printer on ${host}:${port}`))
