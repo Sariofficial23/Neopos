@@ -19,7 +19,13 @@ contextBridge.exposeInMainWorld('neoposDesktop', {
   scanPrinters: () => ipcRenderer.invoke('neopos:scan-printers'),
   /** Проверить и установить новую версию программы → { status, version? } */
   ...(offline
-    ? { openPanel: () => ipcRenderer.invoke('neopos:open-panel') }
+    ? {
+        openPanel: () => ipcRenderer.invoke('neopos:open-panel'),
+        backupStatus: () => ipcRenderer.invoke('neopos:backup-status'),
+        backupNow: () => ipcRenderer.invoke('neopos:backup-now'),
+        backupChoose: () => ipcRenderer.invoke('neopos:backup-choose'),
+        backupRestore: () => ipcRenderer.invoke('neopos:backup-restore'),
+      }
     : { checkUpdate: () => ipcRenderer.invoke('neopos:check-update') }),
   /** Локальная сеть: { mode: 'cloud'|'main'|'lan', host, port, addresses, running, sync } */
   netStatus: () => ipcRenderer.invoke('neopos:net-status'),

@@ -177,6 +177,8 @@ const PAGE_CSS = '@page { size: 80mm auto; margin: 0; } html, body { margin: 0; 
 export type SyncState = { mode: 'local' | 'cloud'; online: boolean; lastSyncAt: string | null; error: string | null; pendingReceipts: number }
 /** Локальная сеть: работает ли касса через интернет, сама является главным терминалом или подключена к нему */
 export type NetState = { mode: 'cloud' | 'main' | 'lan'; host: string | null; port: number; addresses: string[]; running: boolean; sync: SyncState | null }
+/** Копии базы офлайн-версии: папка на этом компьютере и, если выбрана, вторая (флешка) */
+export type BackupState = { folders: { dir: string; extra: boolean; lastOk: number | null; error: string | null }[] }
 type NetResult = { ok: boolean; error?: string }
 
 /** Мост к приложению NeoPos Kassa для Windows — есть только внутри приложения. */
@@ -189,6 +191,12 @@ type Desktop = {
   netOff?: () => Promise<NetResult>
   /** Только в офлайн-версии: открыть бэк-офис в отдельном окне (на главном компьютере) */
   openPanel?: () => Promise<boolean>
+  backupStatus?: () => Promise<BackupState>
+  backupNow?: () => Promise<BackupState>
+  /** Спрашивает папку и сразу делает в неё копию */
+  backupChoose?: () => Promise<BackupState>
+  /** Спрашивает файл копии и разворачивает его; доступно, пока заведение не настроено */
+  backupRestore?: () => Promise<NetResult>
   info: () => Promise<{ version: string; printer: string } | null>
   printers: () => Promise<{ name: string; displayName: string; isDefault: boolean }[]>
   setPrinter: (name: string) => Promise<boolean>

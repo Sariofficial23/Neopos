@@ -43,6 +43,15 @@
         document.getElementById('retry').hidden = true
       } else if (mode === 'offline-main') {
         document.getElementById('msg').innerHTML = 'Kassa javob bermayapti. Dasturni qayta oching.<br />Касса не отвечает. Закройте программу и откройте её снова.'
+        const restore = document.getElementById('cloud')
+        restore.hidden = false
+        restore.textContent = 'Nusxadan tiklash · Восстановить из копии'
+        restore.onclick = async () => {
+          restore.disabled = true
+          const res = await window.neoposDesktop.backupRestore()
+          if (!res.ok && res.error !== 'cancelled') document.getElementById('msg').innerHTML = 'Tiklab bo‘lmadi.<br />Восстановить не получилось. Попробуйте другую копию.'
+          restore.disabled = false
+        }
       } else if (mode === 'offline-lan') {
         document.getElementById('msg').innerHTML = 'Bosh kassa bilan aloqa yo‘q.<br />Нет связи с главной кассой. Проверьте, что она включена и кабель подключён.'
         const find = document.getElementById('cloud')
@@ -64,6 +73,7 @@
       document.getElementById('retry').onclick = go
       let left = 15
       setInterval(() => {
+        if (document.getElementById('cloud').disabled) return
         left -= 1
         document.getElementById('note').textContent = left > 0 ? left + ' s' : ''
         if (mode === 'starting') return (document.getElementById('note').textContent = '')

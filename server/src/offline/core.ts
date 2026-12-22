@@ -2,9 +2,13 @@ import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import net from 'node:net'
 import { join, resolve } from 'node:path'
+import type { PGlite } from '@electric-sql/pglite'
+import { and, asc, eq, isNotNull } from 'drizzle-orm'
 import { buildApp } from '../app.js'
-import { openDb } from '../db/index.js'
+import { openDb, schema } from '../db/index.js'
+import { backupTo, restoreFrom } from './backup.js'
 import { installNetworkGuard, type BlockedRequest } from './network-guard.js'
+import { keepPinKey } from './pin-key.js'
 
 export const DEFAULT_PORT = 4470
 
@@ -20,6 +24,8 @@ export type CoreOptions = {
   kassaDir?: string
   panelDir?: string
   onBlocked?: (r: BlockedRequest) => void
+  /** Развернуть базу из этой копии перед запуском. Плохая копия — ошибка в restoreError, прежняя база остаётся. */
+  restoreFile?: string
 }
 
 /** Переменные, которые увели бы сервер в облачный режим: в офлайн-версии их не должно быть. */
@@ -60,13 +66,39 @@ export async function startCore(o: CoreOptions) {
   }
 
   try {
+    let restoreError: string | undefined
+    if (o.restoreFile) await restoreFrom(o.restoreFile, o.dataDir).catch((e: Error) => (restoreError = e.message))
     const db = await openDb({ dir: join(o.dataDir, 'db'), migrationsDir: o.migrationsDir })
-    undo.push(() => (db as unknown as { $client: { close(): Promise<void> } }).$client.close())
+    const client = (db as unknown as { $client: PGlite }).$client
+    undo.push(() => client.close())
+    await keepPinKey(db)
     const app = await buildApp(db, { kassaDir: o.kassaDir, panelDir: o.panelDir })
     undo.push(() => app.close())
     const port = o.port ?? DEFAULT_PORT
     await app.listen({ port, host: o.lan ? '0.0.0.0' : '127.0.0.1' })
-    return { url: `http://127.0.0.1:${port}`, blocked, stop }
+    const hasVenue = async () => (await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1)).length > 0
+    let copying: Promise<unknown> = Promise.resolve()
+    // Базу нельзя закрывать посреди копирования.
+    undo.push(() => copying)
+    return {
+      url: `http://127.0.0.1:${port}`,
+      blocked,
+      stop,
+      restoreError,
+      /** Копия базы в папки; null — копировать ещё нечего */
+      async backup(dirs: string[], id: string) {
+        if (!(await hasVenue())) return null
+        const job = backupTo(client, dirs, id)
+        copying = job.catch(() => {})
+        return job
+      },
+      /** Токен первой кассы: после восстановления главный компьютер продолжает работать как она. */
+      async mainDeviceToken() {
+        const t = schema.terminals
+        const [main] = await db.select({ id: t.id, tenantId: t.tenantId }).from(t).where(and(eq(t.active, true), isNotNull(t.code))).orderBy(asc(t.createdAt)).limit(1)
+        return main ? app.jwt.sign({ kind: 'device', tid: main.tenantId, did: main.id }, { expiresIn: '3650d' }) : null
+      },
+    }
   } catch (err) {
     await stop()
     throw err

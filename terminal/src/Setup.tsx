@@ -59,6 +59,16 @@ function FirstRun({ t, tErr, lang, setLang, onDone }: Props) {
     }
   }
 
+  async function restore() {
+    setBusy(true)
+    setError('')
+    const res = await desktop!.backupRestore!().catch(() => ({ ok: false, error: 'failed' }))
+    // При успехе программа сама откроет кассу с восстановленной базой.
+    if (res.ok) return
+    setBusy(false)
+    if (res.error !== 'cancelled') setError(t(res.error === 'bad_backup' ? 'bkBad' : 'lanErr.failed'))
+  }
+
   if (join) return <JoinMain t={t} onBack={() => setJoin(false)} />
 
   const field = (key: keyof typeof form, label: Key, extra: React.InputHTMLAttributes<HTMLInputElement>, hint?: ReactNode) => (
@@ -98,6 +108,11 @@ function FirstRun({ t, tErr, lang, setLang, onDone }: Props) {
         {desktop?.netLanFind && (
           <button type="button" className="btn plain wide" onClick={() => setJoin(true)}>
             {t('setupJoin')}
+          </button>
+        )}
+        {desktop?.backupRestore && (
+          <button type="button" className="btn plain wide" disabled={busy} onClick={() => void restore()}>
+            {t('bkRestore')}
           </button>
         )}
         <LangPick lang={lang} setLang={setLang} />

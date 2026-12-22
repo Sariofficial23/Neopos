@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { hashPin, HttpError } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
 import { createTenant } from '../tenant.js'
+import { keepPinKey } from './pin-key.js'
 
 /** Первый запуск офлайн-версии: регистрации и админ-панели нет, поэтому заведение создаётся прямо на кассе — один раз. */
 export function offlineRoutes(app: FastifyInstance, db: DB) {
@@ -44,6 +45,7 @@ export function offlineRoutes(app: FastifyInstance, db: DB) {
         .insert(schema.terminals)
         .values({ tenantId: tenant.id, branchId: branch.id, name: body.terminal, code: crypto.randomUUID() })
         .returning({ id: schema.terminals.id })
+      await keepPinKey(db)
       return { deviceToken: app.jwt.sign({ kind: 'device', tid: tenant.id, did: terminal.id }, { expiresIn: '3650d' }) }
     } finally {
       busy = false

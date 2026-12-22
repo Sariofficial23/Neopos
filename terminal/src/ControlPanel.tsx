@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import { api, money, type L10n, type Receipt } from './api'
 import { useApp } from './app'
 import type { Key } from './i18n'
+import { BackupDialog } from './Backup'
 import { DevicesDialog } from './Devices'
 import { LocalNetDialog } from './LocalNet'
 import { Dialog } from './Dialogs'
@@ -40,7 +41,7 @@ function Tile({ icon, label, onClick, tone }: { icon: string; label: string; onC
   )
 }
 
-type Panel = 'receipts' | 'menu' | 'report' | 'cash' | 'archive' | 'staff' | 'devices' | 'lan' | null
+type Panel = 'receipts' | 'menu' | 'report' | 'cash' | 'archive' | 'staff' | 'devices' | 'lan' | 'backup' | null
 
 /** «Панель управления» кассы: открывается кнопкой ☰ в правом верхнем углу. */
 export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; onOpenReceipt: (r: Receipt) => void }) {
@@ -94,6 +95,7 @@ export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; on
           <Tile icon="devices" tone="#5e5ce6" label={t('cpDevices')} onClick={() => setPanel('devices')} />
           {/* Офлайн-версия: меню, цены, сотрудники и отчёты — в бэк-офисе, вход по логину и паролю */}
           {ON_MAIN && desktop?.openPanel && can('settings.edit') && <Tile icon="report" tone="#5b45e0" label={t('backOffice')} onClick={() => void desktop!.openPanel!()} />}
+          {ON_MAIN && desktop?.backupStatus && can('settings.edit') && <Tile icon="archive" tone="#22b866" label={t('bkTitle')} onClick={() => setPanel('backup')} />}
           {/* Локальная сеть (главный терминал, работа без интернета) — только в приложении для Windows */}
           {desktop && <Tile icon="lan" tone="#1fb89a" label={t('lanTitle')} onClick={() => setPanel('lan')} />}
         </div>
@@ -119,6 +121,7 @@ export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; on
 
       {panel === 'staff' && <StaffDialog onClose={() => setPanel(null)} />}
       {panel === 'devices' && <DevicesDialog onClose={() => setPanel(null)} />}
+      {panel === 'backup' && <BackupDialog t={t} onClose={() => setPanel(null)} />}
       {panel === 'lan' && <LocalNetDialog t={t} tErr={tErr} onClose={() => setPanel(null)} />}
     </>
   )

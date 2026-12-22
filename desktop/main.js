@@ -1,6 +1,6 @@
 // NeoPos Kassa — Windows ilovasi. Kassa sahifasini oynada ochadi va chekni
 // so'ramasdan tanlangan printerga chiqaradi.
-const { app, BrowserWindow, ipcMain, Menu, shell, utilityProcess } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell, utilityProcess } = require('electron')
 const crypto = require('node:crypto')
 const path = require('node:path')
 const fs = require('node:fs')
@@ -177,7 +177,10 @@ async function waitFor(fn, ms) {
 
 /** @type {Electron.UtilityProcess | null} */
 let serverProc = null
+/** Кто ждёт ответа сервера: копия базы, восстановление */
+const serverReplies = new Map()
 let restarts = 0
+let restartTimer = null
 
 function startServer(cfg, dataDir = path.join(app.getPath('userData'), OFFLINE ? 'data' : 'local-db')) {
   if (serverProc) return
@@ -204,7 +207,7 @@ function startServer(cfg, dataDir = path.join(app.getPath('userData'), OFFLINE ?
       PORT: String(LOCAL_PORT),
       JWT_SECRET: secret,
       ...(OFFLINE
-        ? { OFFLINE_DATA: dataDir, OFFLINE_LAN: SMOKE ? '' : '1', PANEL_DIR: path.join(PARTS, 'panel') }
+        ? { OFFLINE_DATA: dataDir, OFFLINE_LAN: SMOKE ? '' : '1', RESTORE_FILE: cfg.restore ?? '', PANEL_DIR: path.join(PARTS, 'panel') }
         : {
             NEOPOS_LOCAL: '1',
             CLOUD_URL: cfg.cloud,
@@ -218,16 +221,21 @@ function startServer(cfg, dataDir = path.join(app.getPath('userData'), OFFLINE ?
   })
   proc.stdout?.pipe(log, { end: false })
   proc.stderr?.pipe(log, { end: false })
+  proc.on('message', (m) => {
+    if (m?.type === 'backup' || m?.type === 'restore') serverReplies.get(m.type)?.(m)
+  })
   proc.on('exit', () => {
+    for (const reply of serverReplies.values()) reply({ error: 'server_failed' })
     if (serverProc !== proc) return
     serverProc = null
     // Сервер офлайн-кассы упал сам — поднимаем снова, но не бесконечно.
-    if (OFFLINE && ++restarts <= 5) setTimeout(() => startServer(cfg, dataDir), 1000)
+    if (OFFLINE && ++restarts <= 5) restartTimer = setTimeout(() => startServer({ ...cfg, restore: undefined }, dataDir), 1000)
   })
   serverProc = proc
 }
 
 async function stopServer() {
+  clearTimeout(restartTimer)
   const proc = serverProc
   if (!proc) return
   serverProc = null
@@ -238,7 +246,7 @@ async function stopServer() {
     setTimeout(() => {
       if (OFFLINE) proc.kill()
       resolve()
-    }, 5000)
+    }, OFFLINE ? 15_000 : 5000)
   })
 }
 
@@ -427,6 +435,101 @@ ipcMain.handle('neopos:open-panel', (e) => {
   if (!OFFLINE || !trusted(e) || netMode().mode !== 'main') return false
   openPanel()
   return true
+})
+
+// ───────────── Копии базы офлайн-версии ─────────────
+// Сервер отдаёт базу одним файлом: в «Документы» этого компьютера и в выбранную папку (обычно на флешке).
+
+const BACKUP_EVERY = 2 * 3_600_000
+
+/** Ждёт одно сообщение сервера нужного вида. */
+function serverReply(type, ms) {
+  return new Promise((resolve) => {
+    const done = (m) => {
+      clearTimeout(timer)
+      serverReplies.delete(type)
+      resolve(m)
+    }
+    const timer = setTimeout(() => done({ error: 'timeout' }), ms)
+    serverReplies.set(type, done)
+  })
+}
+
+function backupState() {
+  const b = readSettings().backup ?? {}
+  const main = path.join(app.getPath(SMOKE ? 'userData' : 'documents'), 'NeoPos копии')
+  return { id: b.id, folders: [main, b.extra].filter(Boolean).map((dir, i) => ({ dir, extra: i > 0, lastOk: b.log?.[dir]?.lastOk ?? null, error: b.log?.[dir]?.error ?? null })) }
+}
+const saveBackup = (patch) => writeSettings({ backup: { ...readSettings().backup, ...patch } })
+
+let backupJob = null
+function backupNow() {
+  backupJob ??= (async () => {
+    if (!backupState().id) saveBackup({ id: crypto.randomBytes(3).toString('hex') })
+    const { id, folders } = backupState()
+    let res = { error: 'server_failed' }
+    if (serverProc) {
+      const reply = serverReply('backup', 180_000)
+      serverProc.postMessage({ type: 'backup', dirs: folders.map((f) => f.dir), id })
+      res = await reply
+    }
+    if (!res.error && !res.results) return // заведение ещё не настроено — копировать нечего
+    const log = { ...readSettings().backup?.log }
+    for (const { dir } of folders) {
+      const r = res.results?.find((x) => x.dir === dir)
+      log[dir] = r?.ok ? { lastOk: Date.now(), error: null } : { ...log[dir], error: r?.error ?? res.error ?? 'failed' }
+    }
+    saveBackup({ log })
+  })().finally(() => {
+    backupJob = null
+  })
+  return backupJob
+}
+
+function scheduleBackups() {
+  const check = () => {
+    if (netMode().mode !== 'main' || !serverProc) return
+    // Флешку могли вставить обратно: пока хоть одна папка отстаёт, пробуем снова.
+    if (backupState().folders.some((f) => Date.now() - (f.lastOk ?? 0) > BACKUP_EVERY)) backupNow().catch(() => {})
+  }
+  setTimeout(check, 60_000)
+  setInterval(check, 15 * 60_000)
+}
+
+/** Заменить базу копией можно, только пока заведение не настроено или база не открывается. */
+async function restoreBackup(file) {
+  const state = await offlineState(LOCAL_URL).catch(() => null)
+  if (netMode().mode !== 'main' || state?.setUp) return { ok: false, error: 'already_on' }
+  await stopServer()
+  const reply = serverReply('restore', 180_000)
+  startServer({ restore: file })
+  const res = await reply
+  if (res.error || !res.deviceToken) return { ok: false, error: res.error ?? 'failed' }
+  setTimeout(() => openWithDevice(LOCAL_URL, res.deviceToken).catch(() => {}), 300)
+  return { ok: true }
+}
+
+const onMain = (e) => OFFLINE && trusted(e) && netMode().mode === 'main'
+ipcMain.handle('neopos:backup-status', (e) => (onMain(e) ? backupState() : { folders: [] }))
+ipcMain.handle('neopos:backup-now', async (e) => {
+  if (!onMain(e)) return { folders: [] }
+  await backupNow()
+  return backupState()
+})
+ipcMain.handle('neopos:backup-choose', async (e) => {
+  if (!onMain(e)) return { folders: [] }
+  const res = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] })
+  if (!res.canceled && res.filePaths[0]) {
+    await backupJob
+    saveBackup({ extra: path.join(res.filePaths[0], 'NeoPos копии') })
+    await backupNow()
+  }
+  return backupState()
+})
+ipcMain.handle('neopos:backup-restore', async (e) => {
+  if (!onMain(e)) return { ok: false, error: 'rejected' }
+  const res = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'NeoPos', extensions: ['neopos'] }] })
+  return res.canceled || !res.filePaths[0] ? { ok: false, error: 'cancelled' } : restoreBackup(res.filePaths[0])
 })
 
 app.on('second-instance', () => {
@@ -760,13 +863,39 @@ async function smokeOffline() {
     await shot(win, '4-hall')
     out.printers = (await js(win, 'window.neoposDesktop.printers()')).length
     out.panelLang = await js(panelWin, 'document.querySelector("aside nav").innerText.includes("Меню")')
+    // Копия: в папку компьютера и на «флешку»; окно показывает обе.
+    const flash = fs.mkdtempSync(path.join(os.tmpdir(), 'neopos-flash-'))
+    saveBackup({ extra: flash })
+    out.backup = (await js(win, 'window.neoposDesktop.backupNow()')).folders.map((f) => !!f.lastOk && !f.error)
+    await js(win, "document.querySelector('header button:last-of-type').click()")
+    await until(win, "[...document.querySelectorAll('.cp-tile')].some((b) => b.textContent === 'Копии базы')")
+    await js(win, "[...document.querySelectorAll('.cp-tile')].find((b) => b.textContent === 'Копии базы').click()")
+    out.backupDialog = !!(await until(win, "document.querySelectorAll('.lan-box b.ok').length === 2"))
+    await shot(win, '6-backups')
+    out.restoreRefused = (await restoreBackup('x')).error === 'already_on'
     // Перезапуск сервера: данные на месте.
     await stopServer()
     startServer({})
     out.kept = !!(await waitFor(async () => (await offlineState(LOCAL_URL)).setUp, 60_000))
     await stopServer()
+    // «Новый компьютер»: базы нет, секрет другой. Восстанавливаем из копии и входим тем же ПИН-кодом.
+    fs.renameSync(path.join(app.getPath('userData'), 'data'), path.join(app.getPath('userData'), 'data-before'))
+    writeSettings({ localSecret: crypto.randomBytes(32).toString('hex') })
+    await js(win, 'localStorage.clear(); sessionStorage.clear()')
+    startServer({})
+    await waitFor(() => offlineState(LOCAL_URL), 60_000)
+    await win.loadURL(LOCAL_URL)
+    await until(win, "document.querySelectorAll('form input').length === 5")
+    await js(win, "[...document.querySelectorAll('.lang button')].at(-1).click()")
+    await shot(win, '7-restore-button')
+    const restored = await restoreBackup(path.join(flash, fs.readdirSync(flash)[0]))
+    out.restored = restored.ok && !!(await until(win, "!!document.querySelector('.pin-pad') && document.querySelector('.pin-brand span')?.textContent === 'Кафе Проба'"))
+    await js(win, "for (const d of '4321') [...document.querySelectorAll('.pin-pad button')].find((b) => b.textContent.trim() === d).click()")
+    out.pinAfterRestore = !!(await until(win, "!!document.querySelector('.session-bar') && !document.querySelector('.pin-pad')"))
+    await stopServer()
+    fs.rmSync(flash, { recursive: true, force: true })
     out.blocked = (fs.readFileSync(path.join(app.getPath('userData'), 'local-server.log'), 'utf8').match(/^BLOCKED/gm) ?? []).length
-    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.kept && out.blocked === 0
+    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
   } catch (err) {
     out.ok = false
     out.error = String(err?.message || err)
@@ -787,6 +916,7 @@ async function smokeOffline() {
 app.whenReady().then(() => {
   if (SMOKE) return OFFLINE ? smokeOffline() : smoke()
   createWindow()
+  if (OFFLINE) scheduleBackups()
   // Yangi versiya chiqsa — fonda yuklab olinadi va ilova yopilganda o'rnatiladi.
   if (app.isPackaged && !OFFLINE) {
     try {
