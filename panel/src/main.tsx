@@ -7,6 +7,7 @@ import { I18nProvider, useI18n, type Key } from './i18n'
 import { Layout } from './Layout'
 import { HallsPage } from './pages/Halls'
 import { Login } from './pages/Login'
+import { OFFLINE } from './offline'
 import { MenuPage } from './pages/Menu'
 import { SettingsPage } from './pages/Settings'
 import { SubscriptionPage } from './pages/Subscription'
@@ -61,7 +62,7 @@ function App() {
         <Route path="supplies" element={<SuppliesPage />} />
         <Route path="terminals" element={<TerminalsPage />} />
         <Route path="settings" element={<SettingsPage />} />
-        <Route path="subscription" element={<SubscriptionPage />} />
+        {!OFFLINE && <Route path="subscription" element={<SubscriptionPage />} />}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

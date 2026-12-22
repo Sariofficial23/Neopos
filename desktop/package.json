@@ -10,7 +10,8 @@
     "start": "electron .",
     "smoke": "electron . --smoke",
     "dist": "node scripts/build-local.mjs && electron-builder --win nsis-web --publish never",
-    "local": "node scripts/build-local.mjs"
+    "local": "node scripts/build-local.mjs",
+    "dist:offline": "node scripts/build-offline.mjs && electron-builder --win nsis --config electron-builder.offline.cjs --publish never"
   },
   "build": {
     "appId": "uz.neopos.kassa",

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { LangSwitch, useI18n, type Key } from './i18n'
+import { OFFLINE } from './offline'
 import { useSession } from './session'
 
 type NavItem = { to: string; label: Key; perm?: string; icon: ReactNode }
@@ -58,7 +59,7 @@ export function Layout() {
   const { t } = useI18n()
   const { me, signOut, can } = useSession()
   const [open, setOpen] = useState(initialOpen)
-  const items = NAV.filter((i) => !i.perm || can(i.perm))
+  const items = NAV.filter((i) => (!i.perm || can(i.perm)) && !(OFFLINE && i.to === '/subscription'))
 
   const toggle = (next: boolean) => {
     setOpen(next)

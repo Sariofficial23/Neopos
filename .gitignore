@@ -5,3 +5,4 @@ server/data
 *.log
 desktop/kassa
 desktop/server
+desktop/offline-app

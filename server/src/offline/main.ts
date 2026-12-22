@@ -18,4 +18,7 @@ const core = await startCore({
   onBlocked: (r) => console.log('BLOCKED ' + JSON.stringify(r)),
 })
 console.log('READY ' + core.url)
+// Программа для Windows просит остановиться сообщением: так база успевает закрыться.
+const parent = (process as unknown as { parentPort?: { on(e: 'message', fn: (m: { data: unknown }) => void): void } }).parentPort
+parent?.on('message', (m) => m.data === 'stop' && void core.stop().then(() => process.exit(0)))
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => void core.stop().then(() => process.exit(0)))

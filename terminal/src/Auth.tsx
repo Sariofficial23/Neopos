@@ -5,17 +5,18 @@ import { mediaUrl, NetStatus, type DeviceInfo } from './Brand'
 import { DOWNLOAD_URL } from './download'
 import type { Key } from './i18n'
 import { LocalNetDialog } from './LocalNet'
+import { OFFLINE, ON_MAIN } from './offline'
 import { desktop } from './print'
 
 type Base = { t: (k: Key) => string; tErr: (c: string) => string; lang: Lang; setLang: (l: Lang) => void }
 
-function LangPick({ lang, setLang }: Pick<Base, 'lang' | 'setLang'>) {
+export function LangPick({ lang, setLang }: Pick<Base, 'lang' | 'setLang'>) {
   return (
     <div className="lang">
-      <button className={lang === 'uz' ? 'on' : ''} onClick={() => setLang('uz')}>
+      <button type="button" className={lang === 'uz' ? 'on' : ''} onClick={() => setLang('uz')}>
         O‘zbekcha
       </button>
-      <button className={lang === 'ru' ? 'on' : ''} onClick={() => setLang('ru')}>
+      <button type="button" className={lang === 'ru' ? 'on' : ''} onClick={() => setLang('ru')}>
         Русский
       </button>
     </div>
@@ -80,6 +81,17 @@ export function Activate({ t, tErr, lang, setLang, onDone }: Base & { onDone: ()
         <button className="btn send wide" disabled={busy}>
           {t('connect')}
         </button>
+        {/* Офлайн: пароль терминала виден только в бэк-офисе, поэтому он открывается и отсюда. */}
+        {ON_MAIN && desktop?.openPanel && (
+          <button type="button" className="btn plain wide" onClick={() => void desktop!.openPanel!()}>
+            {t('backOffice')}
+          </button>
+        )}
+        {OFFLINE && !ON_MAIN && desktop?.netOff && (
+          <button type="button" className="btn plain wide" onClick={() => void desktop!.netOff!()}>
+            {t('lanLeaveOffline')}
+          </button>
+        )}
         <LangPick lang={lang} setLang={setLang} />
         {DOWNLOAD_URL && !desktop && (
           <a className="btn plain wide" href={DOWNLOAD_URL} style={{ textDecoration: 'none' }}>
@@ -198,6 +210,17 @@ export function Pin({
                   <button role="menuitem" onClick={() => void refresh()}>
                     ↻ {t('cpRefresh')}
                   </button>
+                  {ON_MAIN && desktop?.openPanel && (
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        void desktop!.openPanel!()
+                      }}
+                    >
+                      ▤ {t('backOffice')}
+                    </button>
+                  )}
                   {desktop?.netStatus && (
                     <button
                       role="menuitem"

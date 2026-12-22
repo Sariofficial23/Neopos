@@ -6,7 +6,9 @@ import { useAutoUpdate } from './update'
 import { ControlPanel } from './ControlPanel'
 import { Hall } from './Hall'
 import { makeT, type Key } from './i18n'
+import { OFFLINE } from './offline'
 import { setPrintContext } from './print'
+import { OfflineStart } from './Setup'
 import { Order } from './Order'
 
 type AppCtx = {
@@ -156,7 +158,8 @@ export function App() {
 
   let screen: ReactNode
   if (!hasDevice) {
-    screen = <Activate t={t} tErr={tErr} lang={lang} setLang={pickLang} onDone={() => setHasDevice(true)} />
+    const Start = OFFLINE ? OfflineStart : Activate
+    screen = <Start t={t} tErr={tErr} lang={lang} setLang={pickLang} onDone={() => setHasDevice(true)} />
   } else if (!token) {
     screen = (
       <Pin

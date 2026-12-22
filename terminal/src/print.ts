@@ -187,6 +187,8 @@ type Desktop = {
   netLanFind?: () => Promise<{ ip: string }[]>
   netLanOn?: (host: string) => Promise<NetResult>
   netOff?: () => Promise<NetResult>
+  /** Только в офлайн-версии: открыть бэк-офис в отдельном окне (на главном компьютере) */
+  openPanel?: () => Promise<boolean>
   info: () => Promise<{ version: string; printer: string } | null>
   printers: () => Promise<{ name: string; displayName: string; isDefault: boolean }[]>
   setPrinter: (name: string) => Promise<boolean>

@@ -1,3 +1,4 @@
+import { OFFLINE } from './offline'
 import { useEffect, useState } from 'react'
 import { api, API_BASE, ApiError, type Lang } from './api'
 import type { Key } from './i18n'
@@ -61,11 +62,12 @@ export function useVenuePhoto(path: string | null | undefined) {
 
 /** Есть ли связь с сервером: проверяем не только сеть компьютера, но и ответ сервера NeoPos. */
 export function useOnline() {
-  const [online, setOnline] = useState(() => navigator.onLine)
+  const [online, setOnline] = useState(() => OFFLINE || navigator.onLine)
   useEffect(() => {
     let alive = true
     const check = async () => {
-      if (!navigator.onLine) return alive && setOnline(false)
+      // Главному компьютеру офлайн-версии сеть не нужна вовсе: важен только ответ сервера.
+      if (!OFFLINE && !navigator.onLine) return alive && setOnline(false)
       const ctrl = new AbortController()
       const timer = window.setTimeout(() => ctrl.abort(), 5000)
       try {
@@ -98,6 +100,7 @@ export function useOnline() {
 function useLocalSync() {
   const [sync, setSync] = useState<SyncState | null>(null)
   useEffect(() => {
+    if (OFFLINE) return
     let alive = true
     const check = () =>
       fetch(`${API_BASE}/api/sync/status`, { cache: 'no-store' })
@@ -118,16 +121,16 @@ function useLocalSync() {
 export function NetStatus({ t }: { t: (k: Key) => string }) {
   const online = useOnline()
   const local = useLocalSync()
-  if (local && online)
+  if (OFFLINE ? online : local && online)
     return (
-      <span className={`net ${local.online ? 'ok' : 'lan'}`} role="status">
+      <span className={`net ${!local || local.online ? 'ok' : 'lan'}`} role="status">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 3v6M5 21v-5h14v5M12 9v7M3 21h4M10 21h4M17 21h4" />
         </svg>
-        {local.online ? t('netLocal') : `${t('netLocalWait')} ${local.pendingReceipts}`}
+        {!local || local.online ? t('netLocal') : `${t('netLocalWait')} ${local.pendingReceipts}`}
       </span>
     )
-  if (local === null && !online && window.location.port === '4455')
+  if (local === null && !online && (OFFLINE || window.location.port === '4455'))
     return (
       <span className="net off" role="status">
         {t('netNoMain')}

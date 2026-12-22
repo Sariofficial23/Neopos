@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, API_BASE, ApiError, device } from './api'
 import { Dialog } from './Dialogs'
 import type { Key } from './i18n'
+import { OFFLINE } from './offline'
 import { desktop, type NetState } from './print'
 
 type T = (k: Key) => string
@@ -120,7 +121,7 @@ export function LocalNetDialog({ t, tErr, onClose }: { t: T; tErr: (c: string) =
     return (
       <Dialog title={t('lanTitle')} onClose={() => !busy && setPending(null)}>
         <div className="muted" style={{ marginTop: -8 }}>
-          {pending.kind === 'main' ? t('lanMainConfirm') : pending.kind === 'lan' ? `${t('lanJoinConfirm')} ${pending.host}` : t('lanOffConfirm')}
+          {pending.kind === 'main' ? t('lanMainConfirm') : pending.kind === 'lan' ? `${t('lanJoinConfirm')} ${pending.host}` : t(OFFLINE ? 'lanOffConfirmOffline' : 'lanOffConfirm')}
         </div>
         <label className="field">
           <span>{t('lanAdminPin')}</span>
@@ -148,7 +149,21 @@ export function LocalNetDialog({ t, tErr, onClose }: { t: T; tErr: (c: string) =
   const sync = state.sync
   return (
     <Dialog title={t('lanTitle')} onClose={onClose}>
-      {state.mode !== 'lan' && (
+      {OFFLINE && state.mode === 'main' && (
+        <>
+          <div className="muted" style={{ fontSize: 13 }}>
+            {t('lanMainOffline')}
+          </div>
+          <div className="lan-box">
+            <div className="lan-line">
+              <span>{t('lanAddress')}</span>
+              <b>{state.addresses.join(', ') || '—'}</b>
+            </div>
+          </div>
+        </>
+      )}
+
+      {!OFFLINE && state.mode !== 'lan' && (
         <>
           <label className="switch-row">
             <span>{t('lanMain')}</span>
@@ -166,7 +181,7 @@ export function LocalNetDialog({ t, tErr, onClose }: { t: T; tErr: (c: string) =
         </>
       )}
 
-      {state.mode === 'main' && (
+      {!OFFLINE && state.mode === 'main' && (
         <div className="lan-box">
           <div className="lan-line">
             <span>{t('lanCloud')}</span>
@@ -196,13 +211,15 @@ export function LocalNetDialog({ t, tErr, onClose }: { t: T; tErr: (c: string) =
               <span>{t('lanJoined')}</span>
               <b>{state.host}</b>
             </div>
-            <div className="lan-line">
-              <span>{t('lanCloud')}</span>
-              <b className={sync?.online ? 'ok' : 'off'}>{sync ? (sync.online ? t('netOnline') : t('netOffline')) : '—'}</b>
-            </div>
+            {!OFFLINE && (
+              <div className="lan-line">
+                <span>{t('lanCloud')}</span>
+                <b className={sync?.online ? 'ok' : 'off'}>{sync ? (sync.online ? t('netOnline') : t('netOffline')) : '—'}</b>
+              </div>
+            )}
           </div>
           <button className="btn plain wide" onClick={() => ask({ kind: 'off' })}>
-            {t('lanLeave')}
+            {t(OFFLINE ? 'lanLeaveOffline' : 'lanLeave')}
           </button>
         </>
       )}

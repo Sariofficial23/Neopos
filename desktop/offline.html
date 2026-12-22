@@ -37,10 +37,24 @@
       const params = new URLSearchParams(location.search)
       const target = params.get('url')
       const mode = params.get('mode')
-      const go = () => { if (target && /^(https:\/\/|http:\/\/[0-9.]+:4455)/.test(target)) location.href = target }
+      const go = () => { if (target && /^(https:\/\/|http:\/\/[0-9.]+:44\d\d)/.test(target)) location.href = target }
       if (mode === 'starting') {
         document.getElementById('msg').innerHTML = 'Bosh terminal ishga tushmoqda…<br />Главный терминал запускается…'
         document.getElementById('retry').hidden = true
+      } else if (mode === 'offline-main') {
+        document.getElementById('msg').innerHTML = 'Kassa javob bermayapti. Dasturni qayta oching.<br />Касса не отвечает. Закройте программу и откройте её снова.'
+      } else if (mode === 'offline-lan') {
+        document.getElementById('msg').innerHTML = 'Bosh kassa bilan aloqa yo‘q.<br />Нет связи с главной кассой. Проверьте, что она включена и кабель подключён.'
+        const find = document.getElementById('cloud')
+        find.hidden = false
+        find.textContent = 'Bosh kassani qidirish · Найти главную кассу'
+        find.onclick = async () => {
+          find.disabled = true
+          const list = await window.neoposDesktop.netLanFind()
+          if (list.length) await window.neoposDesktop.netLanOn(list[0].ip)
+          else document.getElementById('msg').innerHTML = 'Bosh kassa topilmadi.<br />Главная касса не найдена.'
+          find.disabled = false
+        }
       } else if (mode === 'lan') {
         document.getElementById('msg').innerHTML = 'Bosh terminal bilan aloqa yo‘q.<br />Нет связи с главным терминалом. Проверьте, что он включён.'
         const cloud = document.getElementById('cloud')

@@ -1,6 +1,9 @@
 // Kassa sahifasiga faqat shu bir nechta funksiya beriladi — fayllar va tizimga kirish yo'q.
 const { contextBridge, ipcRenderer } = require('electron')
 
+/** Офлайн-версия: обновлений через интернет нет, зато бэк-офис открывается прямо из программы. */
+const offline = process.argv.includes('--neopos-offline')
+
 contextBridge.exposeInMainWorld('neoposDesktop', {
   /** { version, printer } */
   info: () => ipcRenderer.invoke('neopos:info'),
@@ -15,7 +18,9 @@ contextBridge.exposeInMainWorld('neoposDesktop', {
   /** Найти принтеры в локальной сети (порт 9100) → [{ ip, network }] */
   scanPrinters: () => ipcRenderer.invoke('neopos:scan-printers'),
   /** Проверить и установить новую версию программы → { status, version? } */
-  checkUpdate: () => ipcRenderer.invoke('neopos:check-update'),
+  ...(offline
+    ? { openPanel: () => ipcRenderer.invoke('neopos:open-panel') }
+    : { checkUpdate: () => ipcRenderer.invoke('neopos:check-update') }),
   /** Локальная сеть: { mode: 'cloud'|'main'|'lan', host, port, addresses, running, sync } */
   netStatus: () => ipcRenderer.invoke('neopos:net-status'),
   /** Сделать этот компьютер главным терминалом: { token, cloud } → { ok, error? } */

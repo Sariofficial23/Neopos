@@ -7,10 +7,22 @@ const fs = require('node:fs')
 const net = require('node:net')
 const os = require('node:os')
 
-/** Kassa manzili. Sinov uchun NEOPOS_URL bilan almashtirish mumkin. */
-const APP_URL = process.env.NEOPOS_URL || 'https://neopos-terminal.vercel.app'
-const ORIGIN = new URL(APP_URL).origin
 const SMOKE = process.argv.includes('--smoke')
+/**
+ * Офлайн-версия: отдельная программа без интернета. Свой сервер и база на этом компьютере, облака нет.
+ * Признак записывает сборка (electron-builder.offline.cjs); NEOPOS_OFFLINE=1 — для запуска из исходников.
+ */
+const OFFLINE = require('./package.json').edition === 'offline' || (!app.isPackaged && process.env.NEOPOS_OFFLINE === '1')
+if (OFFLINE && !app.isPackaged) app.setPath('userData', path.join(app.getPath('appData'), 'NeoPos Offline Dev'))
+/** Сервер, экран кассы и бэк-офис внутри программы */
+const PARTS = OFFLINE ? path.join(__dirname, 'offline-app') : __dirname
+// У проверочного запуска свой порт: на основном может работать настоящий главный терминал.
+const LOCAL_PORT = OFFLINE ? (SMOKE ? 4466 : 4470) : SMOKE ? 4465 : 4455
+const LOCAL_URL = `http://127.0.0.1:${LOCAL_PORT}`
+
+/** Kassa manzili. Sinov uchun NEOPOS_URL bilan almashtirish mumkin. */
+const APP_URL = OFFLINE ? LOCAL_URL : process.env.NEOPOS_URL || 'https://neopos-terminal.vercel.app'
+const ORIGIN = new URL(APP_URL).origin
 // Проверочный запуск не должен трогать настройки и базу настоящей кассы на этом компьютере.
 if (SMOKE) app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'neopos-smoke-')))
 
@@ -58,7 +70,7 @@ function createWindow({ show = true } = {}) {
     minWidth: 900,
     minHeight: 600,
     show: false,
-    title: 'NeoPos Kassa',
+    title: app.getName(),
     backgroundColor: '#ebe8fb',
     icon: path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
@@ -67,6 +79,8 @@ function createWindow({ show = true } = {}) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      spellcheck: !OFFLINE, // словари проверки орфографии скачиваются из интернета
+      additionalArguments: OFFLINE ? ['--neopos-offline'] : [],
     },
   })
   Menu.setApplicationMenu(null)
@@ -81,20 +95,20 @@ function createWindow({ show = true } = {}) {
 
   // Oynada faqat kassa sahifasi ochiladi; boshqa havolalar brauzerda.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) shell.openExternal(url)
+    if (!OFFLINE && /^https?:/.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (e, url) => {
     if (!isOurPage(url)) {
       e.preventDefault()
-      if (/^https?:/.test(url)) shell.openExternal(url)
+      if (!OFFLINE && /^https?:/.test(url)) shell.openExternal(url)
     }
   })
 
   // Internet bo'lmasa — "aloqa yo'q" sahifasi, u o'zi qayta urinadi.
   win.webContents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
     if (isMainFrame && code !== -3 && /^https?:/.test(url) && isOurPage(url)) {
-      win.loadFile(path.join(__dirname, 'offline.html'), { query: { url: homeUrl(), mode: netMode().mode } })
+      win.loadFile(path.join(__dirname, 'offline.html'), { query: { url: homeUrl(), mode: (OFFLINE ? 'offline-' : '') + netMode().mode } })
     }
   })
 
@@ -115,6 +129,8 @@ function createWindow({ show = true } = {}) {
 
   win.on('closed', () => {
     win = null
+    // Закрыли кассу — закрываем и бэк-офис, иначе программа останется работать без главного окна.
+    panelWin?.close()
   })
   return openHome()
 }
@@ -123,18 +139,15 @@ function createWindow({ show = true } = {}) {
 // Главный терминал запускает на этом компьютере свой сервер NeoPos с базой на диске: касса работает
 // без интернета, а сервер сам обменивается с облаком. Остальные кассы открывают кассу с его адреса.
 
-// У проверочного запуска свой порт: на 4455 может работать настоящий главный терминал.
-const LOCAL_PORT = SMOKE ? 4465 : 4455
-const LOCAL_URL = `http://127.0.0.1:${LOCAL_PORT}`
 const DEV_CLOUD_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/
 const CLOUD_RE = /^https:\/\/[a-z0-9.-]+(:\d+)?$/i
 
 /** { mode: 'cloud' } | { mode: 'main', token, cloud } | { mode: 'lan', host } */
 function netMode() {
   const n = readSettings().net || {}
-  if (n.mode === 'main' && typeof n.token === 'string' && typeof n.cloud === 'string') return n
+  if (!OFFLINE && n.mode === 'main' && typeof n.token === 'string' && typeof n.cloud === 'string') return n
   if (n.mode === 'lan' && IP_RE.test(String(n.host))) return n
-  return { mode: 'cloud' }
+  return { mode: OFFLINE ? 'main' : 'cloud' }
 }
 
 function homeUrl() {
@@ -164,8 +177,9 @@ async function waitFor(fn, ms) {
 
 /** @type {Electron.UtilityProcess | null} */
 let serverProc = null
+let restarts = 0
 
-function startServer(cfg, dataDir = path.join(app.getPath('userData'), 'local-db')) {
+function startServer(cfg, dataDir = path.join(app.getPath('userData'), OFFLINE ? 'data' : 'local-db')) {
   if (serverProc) return
   let secret = readSettings().localSecret
   if (!secret) {
@@ -179,29 +193,36 @@ function startServer(cfg, dataDir = path.join(app.getPath('userData'), 'local-db
     /* журнала ещё нет */
   }
   const log = fs.createWriteStream(logFile, { flags: 'a' })
-  const proc = utilityProcess.fork(path.join(__dirname, 'server', 'server.mjs'), [], {
+  const proc = utilityProcess.fork(path.join(PARTS, 'server', 'server.mjs'), [], {
     serviceName: 'NeoPos local server',
     stdio: 'pipe',
     env: {
       ...process.env,
       NODE_ENV: 'production',
-      NEOPOS_LOCAL: '1',
-      CLOUD_URL: cfg.cloud,
-      SYNC_TOKEN: cfg.token,
-      PGLITE_DIR: dataDir,
-      MIGRATIONS_DIR: path.join(__dirname, 'server', 'drizzle'),
-      KASSA_DIR: path.join(__dirname, 'kassa'),
+      MIGRATIONS_DIR: path.join(PARTS, 'server', 'drizzle'),
+      KASSA_DIR: path.join(PARTS, 'kassa'),
       PORT: String(LOCAL_PORT),
-      HOST: '0.0.0.0',
       JWT_SECRET: secret,
-      TELEGRAM_BOT_TOKEN: '',
-      DATABASE_URL: '',
+      ...(OFFLINE
+        ? { OFFLINE_DATA: dataDir, OFFLINE_LAN: SMOKE ? '' : '1', PANEL_DIR: path.join(PARTS, 'panel') }
+        : {
+            NEOPOS_LOCAL: '1',
+            CLOUD_URL: cfg.cloud,
+            SYNC_TOKEN: cfg.token,
+            PGLITE_DIR: dataDir,
+            HOST: '0.0.0.0',
+            TELEGRAM_BOT_TOKEN: '',
+            DATABASE_URL: '',
+          }),
     },
   })
   proc.stdout?.pipe(log, { end: false })
   proc.stderr?.pipe(log, { end: false })
   proc.on('exit', () => {
-    if (serverProc === proc) serverProc = null
+    if (serverProc !== proc) return
+    serverProc = null
+    // Сервер офлайн-кассы упал сам — поднимаем снова, но не бесконечно.
+    if (OFFLINE && ++restarts <= 5) setTimeout(() => startServer(cfg, dataDir), 1000)
   })
   serverProc = proc
 }
@@ -212,8 +233,12 @@ async function stopServer() {
   serverProc = null
   await new Promise((resolve) => {
     proc.once('exit', resolve)
-    proc.kill()
-    setTimeout(resolve, 5000)
+    if (OFFLINE) proc.postMessage('stop')
+    else proc.kill()
+    setTimeout(() => {
+      if (OFFLINE) proc.kill()
+      resolve()
+    }, 5000)
   })
 }
 
@@ -255,6 +280,11 @@ async function openHome() {
   await win.loadFile(path.join(__dirname, 'offline.html'), { query: { mode: 'starting' } })
   startServer(n)
   await waitFor(() => getJson(LOCAL_URL + '/api/health'), 120_000)
+  // Касса открывается сама после включения компьютера. Записываем один раз: владелец может это выключить.
+  if (OFFLINE && app.isPackaged && !SMOKE && !readSettings().autostart) {
+    app.setLoginItemSettings({ openAtLogin: true })
+    writeSettings({ autostart: true })
+  }
   return win?.loadURL(LOCAL_URL)
 }
 
@@ -284,12 +314,12 @@ ipcMain.handle('neopos:net-status', async (e) => {
   if (!trusted(e)) return null
   const n = netMode()
   let sync = null
-  if (n.mode !== 'cloud') sync = await syncStatus(new URL(homeUrl()).origin).catch(() => null)
+  if (!OFFLINE && n.mode !== 'cloud') sync = await syncStatus(new URL(homeUrl()).origin).catch(() => null)
   return { mode: n.mode, host: n.mode === 'lan' ? n.host : null, port: LOCAL_PORT, addresses: ownAddresses(), running: !!serverProc, sync }
 })
 
 ipcMain.handle('neopos:net-main-on', async (e, cfg) => {
-  if (!trusted(e)) return { ok: false, error: 'rejected' }
+  if (!trusted(e) || OFFLINE) return { ok: false, error: 'rejected' }
   const token = String(cfg?.token ?? '')
   const cloud = String(cfg?.cloud ?? '').replace(/\/+$/, '')
   if (!token || token.length > 4000 || !(CLOUD_RE.test(cloud) || (!app.isPackaged && DEV_CLOUD_RE.test(cloud)))) return { ok: false, error: 'bad_request' }
@@ -307,9 +337,10 @@ ipcMain.handle('neopos:net-main-on', async (e, cfg) => {
   }
 })
 
+const offlineState = (origin) => getJson(origin + '/api/offline/state')
 const isMainTerminal = (ip) =>
-  syncStatus(`http://${ip}:${LOCAL_PORT}`)
-    .then((st) => st.mode === 'local')
+  (OFFLINE ? offlineState(`http://${ip}:${LOCAL_PORT}`) : syncStatus(`http://${ip}:${LOCAL_PORT}`))
+    .then((st) => (OFFLINE ? st.app === 'neopos-offline' && st.setUp : st.mode === 'local'))
     .catch(() => false)
 
 ipcMain.handle('neopos:net-lan-find', async (e) => {
@@ -323,9 +354,11 @@ ipcMain.handle('neopos:net-lan-on', async (e, host) => {
   if (!trusted(e)) return { ok: false, error: 'rejected' }
   const ip = String(host ?? '').trim()
   if (!IP_RE.test(ip)) return { ok: false, error: 'bad_request' }
-  if (netMode().mode === 'main') return { ok: false, error: 'already_on' }
+  // Офлайн: пока заведение на этом компьютере не настроено, он может стать второй кассой; потом — уже нет.
+  if (netMode().mode === 'main' && !(OFFLINE && (await offlineState(LOCAL_URL).then((s) => !s.setUp).catch(() => false)))) return { ok: false, error: 'already_on' }
   if (!(await isMainTerminal(ip))) return { ok: false, error: 'not_found' }
   writeSettings({ net: { mode: 'lan', host: ip } })
+  if (OFFLINE) await stopServer()
   setTimeout(() => win?.loadURL(homeUrl()), 300)
   return { ok: true }
 })
@@ -333,6 +366,12 @@ ipcMain.handle('neopos:net-lan-on', async (e, host) => {
 ipcMain.handle('neopos:net-off', async (e) => {
   if (!trusted(e)) return { ok: false, error: 'rejected' }
   const n = netMode()
+  if (OFFLINE) {
+    if (n.mode === 'main') return { ok: false, error: 'already_on' }
+    writeSettings({ net: null })
+    setTimeout(() => openHome().catch(() => {}), 300)
+    return { ok: true }
+  }
   if (n.mode === 'main') {
     // Пока продажи не дошли до облака, главный терминал выключать нельзя: они остались бы только здесь.
     const st = await syncStatus().catch(() => null)
@@ -345,8 +384,49 @@ ipcMain.handle('neopos:net-off', async (e) => {
   return { ok: true }
 })
 
-app.on('before-quit', () => {
-  serverProc?.kill()
+app.on('before-quit', (e) => {
+  if (!OFFLINE) return serverProc?.kill()
+  // Сначала даём базе закрыться, потом выходим.
+  if (!serverProc) return
+  e.preventDefault()
+  void stopServer().then(() => app.quit())
+})
+
+// ───────────── Бэк-офис офлайн-версии: отдельное окно на главном компьютере ─────────────
+
+/** @type {BrowserWindow | null} */
+let panelWin = null
+
+function openPanel() {
+  if (panelWin) {
+    if (panelWin.isMinimized()) panelWin.restore()
+    panelWin.focus()
+    return panelWin
+  }
+  panelWin = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    show: !SMOKE,
+    title: 'NeoPos',
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+  })
+  panelWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  panelWin.webContents.on('will-navigate', (e, url) => {
+    if (new URL(url).origin !== LOCAL_URL) e.preventDefault()
+  })
+  panelWin.on('closed', () => {
+    panelWin = null
+  })
+  panelWin.loadURL(LOCAL_URL + '/panel/').catch(() => {})
+  return panelWin
+}
+
+ipcMain.handle('neopos:open-panel', (e) => {
+  if (!OFFLINE || !trusted(e) || netMode().mode !== 'main') return false
+  openPanel()
+  return true
 })
 
 app.on('second-instance', () => {
@@ -524,6 +604,7 @@ ipcMain.handle('neopos:set-printer', (e, name) => {
  */
 ipcMain.handle('neopos:check-update', async (e) => {
   if (!trusted(e)) return { status: 'error', error: 'rejected' }
+  if (OFFLINE) return { status: 'latest', version: app.getVersion() }
   if (!app.isPackaged) return { status: 'dev' }
   try {
     const { autoUpdater } = require('electron-updater')
@@ -621,11 +702,93 @@ async function smoke() {
   app.exit(out.ok ? 0 : 1)
 }
 
+/** Проверка офлайн-программы от первого запуска до продажи: --smoke --shots=<папка>. Данные — временные. */
+async function smokeOffline() {
+  const out = {}
+  const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice(8)
+  const js = (w, code) => w.webContents.executeJavaScript(code)
+  const until = (w, code) => waitFor(() => js(w, code), 20_000)
+  const shot = async (w, name) => {
+    if (!shots) return
+    w.showInactive()
+    await sleep(700)
+    fs.writeFileSync(path.join(shots, name + '.png'), (await w.webContents.capturePage()).toPNG())
+  }
+  const fill = (w, i, v) =>
+    js(w, `(() => { const el = document.querySelectorAll('form input')[${i}]; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(v)}); el.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  const password = crypto.randomBytes(9).toString('hex')
+  try {
+    const started = Date.now()
+    await createWindow({ show: false })
+    win.setSize(1280, 800)
+    out.firstRun = !!(await until(win, "document.querySelectorAll('form input').length === 5"))
+    out.startMs = Date.now() - started
+    await js(win, "[...document.querySelectorAll('.lang button')].at(-1).click()")
+    await shot(win, '1-first-run')
+    // --join=<IP> — вместо настройки подключиться второй кассой к главной по сети.
+    const join = process.argv.find((a) => a.startsWith('--join='))?.slice(7)
+    if (join) {
+      await js(win, "[...document.querySelectorAll('form button')].find((b) => b.textContent.includes('главной')).click()")
+      await until(win, "!!document.querySelector('.lan-manual input') && !document.body.innerText.includes('Идёт поиск')")
+      out.join = await js(win, `window.neoposDesktop.netLanOn(${JSON.stringify(join)})`)
+      out.joined = !!(await until(win, `location.hostname === ${JSON.stringify(join)} && document.querySelectorAll('form input').length === 2`))
+      out.ownServerStopped = !serverProc
+      out.noPanel = !(await js(win, 'window.neoposDesktop.openPanel()'))
+      await shot(win, '5-second-kassa')
+      out.ok = out.join.ok && out.joined && out.ownServerStopped && out.noPanel
+      console.log('SMOKE ' + JSON.stringify(out))
+      return app.exit(out.ok ? 0 : 1)
+    }
+    for (const [i, v] of ['Кафе Проба', 'Владелец', 'admin', password, '4321'].entries()) await fill(win, i, v)
+    await js(win, "document.querySelector('form').requestSubmit()")
+    out.pin = !!(await until(win, "!!document.querySelector('.pin-pad')"))
+    await shot(win, '2-pin')
+    out.panelOpened = await js(win, 'window.neoposDesktop.openPanel()')
+    await until(panelWin, "document.querySelectorAll('form input').length >= 2")
+    await fill(panelWin, 0, 'admin')
+    await fill(panelWin, 1, password)
+    await js(panelWin, "document.querySelector('form').requestSubmit()")
+    out.panel = !!(await until(panelWin, "!!document.querySelector('aside nav a')"))
+    out.panelMenu = await js(panelWin, "document.querySelectorAll('aside nav a').length")
+    out.noSubscription = await js(panelWin, "!document.querySelector('a[href*=subscription]')")
+    await shot(panelWin, '3-back-office')
+    await js(win, "for (const d of '4321') [...document.querySelectorAll('.pin-pad button')].find((b) => b.textContent.trim() === d).click()")
+    out.shift = !!(await until(win, "!!document.querySelector('.btn.close')"))
+    await js(win, "document.querySelector('form').requestSubmit()")
+    out.hall = !!(await until(win, "!document.querySelector('form') && !document.querySelector('.pin-pad') && !!document.querySelector('header')"))
+    out.status = await js(win, "document.querySelector('.net')?.textContent")
+    await shot(win, '4-hall')
+    out.printers = (await js(win, 'window.neoposDesktop.printers()')).length
+    out.panelLang = await js(panelWin, 'document.querySelector("aside nav").innerText.includes("Меню")')
+    // Перезапуск сервера: данные на месте.
+    await stopServer()
+    startServer({})
+    out.kept = !!(await waitFor(async () => (await offlineState(LOCAL_URL)).setUp, 60_000))
+    await stopServer()
+    out.blocked = (fs.readFileSync(path.join(app.getPath('userData'), 'local-server.log'), 'utf8').match(/^BLOCKED/gm) ?? []).length
+    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.kept && out.blocked === 0
+  } catch (err) {
+    out.ok = false
+    out.error = String(err?.message || err)
+  }
+  if (!out.ok) {
+    try {
+      out.log = fs.readFileSync(path.join(app.getPath('userData'), 'local-server.log'), 'utf8').slice(-1500)
+    } catch {
+      /* журнала нет */
+    }
+  }
+  console.log('SMOKE ' + JSON.stringify(out))
+  if (shots) fs.writeFileSync(path.join(shots, 'result.json'), JSON.stringify(out, null, 2))
+  await stopServer()
+  app.exit(out.ok ? 0 : 1)
+}
+
 app.whenReady().then(() => {
-  if (SMOKE) return smoke()
+  if (SMOKE) return OFFLINE ? smokeOffline() : smoke()
   createWindow()
   // Yangi versiya chiqsa — fonda yuklab olinadi va ilova yopilganda o'rnatiladi.
-  if (app.isPackaged) {
+  if (app.isPackaged && !OFFLINE) {
     try {
       require('electron-updater').autoUpdater.checkForUpdatesAndNotify().catch(() => {})
     } catch {

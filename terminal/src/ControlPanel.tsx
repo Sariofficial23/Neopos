@@ -5,6 +5,7 @@ import type { Key } from './i18n'
 import { DevicesDialog } from './Devices'
 import { LocalNetDialog } from './LocalNet'
 import { Dialog } from './Dialogs'
+import { ON_MAIN } from './offline'
 import { ReceiptsScreen } from './Receipts'
 import { ReportDialog } from './Report'
 import { desktop, guestReceipt, printSlips } from './print'
@@ -91,6 +92,8 @@ export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; on
           <Tile icon="archive" tone="#ff9f0a" label={t('cpArchive')} onClick={() => setPanel('archive')} />
           {can('staff.edit') && <Tile icon="staff" tone="#bf5af2" label={t('cpStaff')} onClick={() => setPanel('staff')} />}
           <Tile icon="devices" tone="#5e5ce6" label={t('cpDevices')} onClick={() => setPanel('devices')} />
+          {/* Офлайн-версия: меню, цены, сотрудники и отчёты — в бэк-офисе, вход по логину и паролю */}
+          {ON_MAIN && desktop?.openPanel && can('settings.edit') && <Tile icon="report" tone="#5b45e0" label={t('backOffice')} onClick={() => void desktop!.openPanel!()} />}
           {/* Локальная сеть (главный терминал, работа без интернета) — только в приложении для Windows */}
           {desktop && <Tile icon="lan" tone="#1fb89a" label={t('lanTitle')} onClick={() => setPanel('lan')} />}
         </div>

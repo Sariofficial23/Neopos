@@ -37,3 +37,9 @@
 .lan-line b.off { color: #e03131; }
 .lan-h { margin: 6px 0 0; font-size: 15px; }
 .lan-manual { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+
+/* Первый запуск офлайн-версии: пять полей помещаются на экран без прокрутки */
+.card.setup { max-width: 600px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+.card.setup > :not(.field), .card.setup > .field.full { grid-column: 1 / -1; }
+.card.setup > .field > .input { width: 100%; }
+@media (max-width: 560px) { .card.setup { grid-template-columns: minmax(0, 1fr); } }
