@@ -8,7 +8,6 @@ import { getSecret, HttpError } from './auth.js'
 import type { DB } from './db/index.js'
 import { isOffline } from './edition.js'
 import { isLocalPeer } from './offline/lan.js'
-import { licenseGate, type LicenseService } from './offline/license.js'
 import { isLoopback } from './offline/network-guard.js'
 import { offlineRoutes } from './offline/routes.js'
 import { adminRoutes } from './routes/admin.js'
@@ -27,20 +26,15 @@ import { reportRoutes } from './routes/reports.js'
 import { settingsRoutes } from './routes/settings.js'
 import { staffRoutes } from './routes/staff.js'
 
-export type AppOptions = { kassaDir?: string; panelDir?: string; license?: LicenseService }
+export type AppOptions = { kassaDir?: string; panelDir?: string }
 
 export async function buildApp(db: DB, opts: AppOptions = {}) {
   const offline = isOffline()
-  if (offline && !opts.license) throw new Error('license service is required')
   const app = Fastify({ logger: process.env.NODE_ENV !== 'test' })
   // Панель и касса живут на других доменах (Vercel), поэтому изменения и удаления
   // нужно разрешить явно: по умолчанию @fastify/cors пропускает только GET, HEAD и POST.
   // Вход по токену в заголовке, а не по cookie, поэтому разрешать любой домен безопасно.
-  if (offline) {
-    onlyThisVenue(app)
-    const gate = licenseGate(opts.license!)
-    app.addHook('onRequest', async (req) => gate(req.method, req.routeOptions.url ?? ''))
-  }
+  if (offline) onlyThisVenue(app)
   else
     await app.register(cors, {
       origin: true,
@@ -82,7 +76,7 @@ export async function buildApp(db: DB, opts: AppOptions = {}) {
   supplyRoutes(app, db)
   terminalRoutes(app, db)
   paymentMethodRoutes(app, db)
-  if (offline) offlineRoutes(app, db, opts.license!)
+  if (offline) offlineRoutes(app, db)
   else {
     // Функции, которым нужен интернет. В офлайн-версии этих адресов просто нет.
     adminRoutes(app, db)
@@ -114,7 +108,7 @@ const CSP = [
  * из компьютеров, мог бы добраться до сервера через подставное имя (DNS rebinding).
  * Первая настройка и панель владельца — только на самом главном компьютере: по сети работает касса.
  */
-const MAIN_ONLY = /^\/(panel(\/|$)|api\/(auth\/login|offline\/(setup|license|reset))(\/|$))/i
+const MAIN_ONLY = /^\/(panel(\/|$)|api\/(auth\/login|offline\/setup)(\/|$))/i
 
 function onlyThisVenue(app: FastifyInstance) {
   app.addHook('onRequest', async (req, reply) => {
