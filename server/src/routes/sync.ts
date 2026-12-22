@@ -227,7 +227,11 @@ export function syncRoutes(app: FastifyInstance, db: DB) {
     // Логотип и фото заведения тяжёлые — отдаём только по запросу (?media=1).
     const media = (req.query as { media?: string }).media === '1' ? ((await db.select().from(s.brandMedia).where(eq(s.brandMedia.tenantId, tenantId))) as Row[]) : null
     const itemMedia = media ? ((await db.select().from(s.itemMedia).where(eq(s.itemMedia.tenantId, tenantId))) as Row[]) : null
-    const { customersSince: from } = z.object({ customersSince: z.string().datetime({ offset: true }).optional() }).parse(req.query)
+    const { customersSince: from, accounts } = z
+      .object({ customersSince: z.string().datetime({ offset: true }).optional(), accounts: z.string().optional() })
+      .parse(req.query)
+    // Программа до 0.4.0 не умеет выбирать клиента: с «Балансом клиента» она закрыла бы чек, а долг никому не записала.
+    if (accounts !== '1') tables.paymentMethods = tables.paymentMethods.filter((m) => m.kind !== 'balance')
     const clients = await customersSince(db, tenantId, from ? new Date(from) : null)
     return { tenant, ...clients, pinKey: pinKey(tenantId), tables, base: { receipt, shift }, seed, media, itemMedia, serverTime: new Date().toISOString() }
   })
@@ -349,8 +353,8 @@ export async function restoreLocalState(db: DB) {
 /** Забрать настройки из облака и записать их в локальную базу. */
 export async function pullFromCloud(db: DB) {
   const withMedia = pulls++ % 30 === 0
-  const query = new URLSearchParams({ ...(withMedia ? { media: '1' } : {}), ...(customersFrom ? { customersSince: customersFrom } : {}) }).toString()
-  const data = await cloudCall<Pulled>(`/sync/pull${query ? `?${query}` : ''}`)
+  const query = new URLSearchParams({ accounts: '1', ...(withMedia ? { media: '1' } : {}), ...(customersFrom ? { customersSince: customersFrom } : {}) }).toString()
+  const data = await cloudCall<Pulled>(`/sync/pull?${query}`)
   const tenantId = data.tenant.id
   await db.transaction(async (tx) => {
     await upsert(tx, s.tenants as unknown as AnyTable, [data.tenant])

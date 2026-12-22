@@ -165,6 +165,9 @@ try {
   await pullFromCloud(local)
   const { customerOf, addCustomerOperation } = await import('../src/routes/customers.ts')
   ok('sync: old debt reached the terminal', (await customerOf(local, tenant.id, vali.id)).balance === -90000)
+  ok('sync: the terminal has the balance method', (await local.select().from(schema.paymentMethods)).some((x) => x.kind === 'balance'))
+  const oldPull = await j('GET', '/sync/pull', null, deviceToken)
+  ok('sync: a terminal before 0.4.0 does not get the balance method', oldPull.tables.paymentMethods.length > 0 && !oldPull.tables.paymentMethods.some((x) => x.kind === 'balance'))
   // Без связи: на терминале новый клиент, долг вернули, имя поправили.
   const auth = { tenantId: tenant.id, name: 'Cashier' }
   const [fresh] = await local.insert(schema.customers).values({ tenantId: tenant.id, name: 'Офлайн' }).returning()
