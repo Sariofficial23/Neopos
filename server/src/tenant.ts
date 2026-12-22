@@ -98,6 +98,7 @@ export async function createTenant(db: DB, input: NewTenant) {
     await tx.insert(schema.paymentMethods).values([
       { tenantId, kind: 'cash', name: { uz: 'Naqd', ru: 'Наличные' }, sort: 1 },
       { tenantId, kind: 'card', name: { uz: 'Karta', ru: 'Карта' }, sort: 2 },
+      { tenantId, kind: 'balance', name: { uz: 'Mijoz balansi', ru: 'Баланс клиента' }, sort: 100 },
     ])
 
     await tx.insert(schema.reasons).values([

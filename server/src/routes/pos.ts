@@ -13,6 +13,7 @@ import {
 } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
 import { brandImages } from './brand.js'
+import { addCustomerOperation, cancelReceiptDebt, customerOf } from './customers.js'
 import { adjustStockForReceipt } from './supplies.js'
 import { autoLogoutOf, dayStartOf } from './settings.js'
 import { numberBase } from './sync.js'
@@ -571,6 +572,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       ...row.r,
       tableName: row.tableName,
       waiterName: row.waiterName,
+      customer: row.r.customerId ? await customerOf(conn, tenantId, row.r.customerId) : null,
       payments: paid,
       items: items.map((i) => ({
         id: i.id,
@@ -905,6 +907,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
           .where(and(eq(receipts.tenantId, tenantId), eq(receipts.tableId, r.tableId), eq(receipts.status, 'open')))
         if (taken) throw new HttpError(409, 'table_taken')
       }
+      await cancelReceiptDebt(tx, req.auth, r)
       await tx.delete(payments).where(eq(payments.receiptId, id))
       await tx.update(receipts).set({ status: 'open', closedAt: null, billPrinted: false, suspicious: true }).where(eq(receipts.id, id))
       await adjustStockForReceipt(tx, id, 1)
@@ -1006,10 +1009,27 @@ export function posRoutes(app: FastifyInstance, db: DB) {
         .set({ status: 'merged', closedAt: new Date(), subtotal: 0, total: 0, serviceAmount: 0, discountAmount: 0, billPrinted: false })
         .where(eq(receipts.id, fromId))
       // Счёт, выданный гостю до объединения, уже неверен.
-      await tx.update(receipts).set({ guests: target.guests + source.guests, billPrinted: false }).where(eq(receipts.id, id))
+      await tx.update(receipts).set({ guests: target.guests + source.guests, billPrinted: false, customerId: target.customerId ?? source.customerId }).where(eq(receipts.id, id))
       await recalc(tx, id)
       await log(tx, req, id, 'receipt.merge', { from: source.number })
       await log(tx, req, fromId, 'receipt.merged', { to: target.number })
+      return fullReceipt(tx, tenantId, id)
+    })
+  })
+
+  /** «Применить» в окне «Клиенты»: привязать клиента к чеку или убрать его (customerId: null). */
+  app.post('/api/pos/receipts/:id/customer', pos, async (req) => {
+    const { id } = idParam.parse(req.params)
+    const { customerId } = z.object({ customerId: z.string().uuid().nullable() }).parse(req.body)
+    const tenantId = req.auth.tenantId
+    return db.transaction(async (tx) => {
+      // Клиент не меняет ни состав, ни сумму, поэтому его выбирают и в заблокированном чеке — при оплате.
+      const r = await loadOpen(tx, req, id, true)
+      if (r.customerId !== customerId) {
+        const customer = customerId ? await customerOf(tx, tenantId, customerId, true) : null
+        await tx.update(receipts).set({ customerId, version: r.version + 1 }).where(eq(receipts.id, id))
+        await log(tx, req, id, 'receipt.customer', { name: customer?.name ?? null })
+      }
       return fullReceipt(tx, tenantId, id)
     })
   })
@@ -1208,6 +1228,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       if (r.status !== 'closed') throw new HttpError(409, 'receipt_not_closed')
       const shift = await openShift(tx, tenantId)
       if (!shift || shift.id !== r.shiftId) throw new HttpError(409, 'refund_other_shift')
+      await cancelReceiptDebt(tx, req.auth, r)
       await tx.update(receipts).set({ status: 'refunded', suspicious: true }).where(eq(receipts.id, id))
       await adjustStockForReceipt(tx, id, 1)
       await log(tx, req, id, 'receipt.refund', { number: r.number, total: r.total }, true)
@@ -1343,6 +1364,13 @@ export function posRoutes(app: FastifyInstance, db: DB) {
         })
         .filter((p) => p.amount > 0)
       if (rows.length) await tx.insert(payments).values(rows)
+      // Всё, что закрыто способом «Баланс клиента», списывается с его счёта: не хватает денег — это долг.
+      const onBalance = rows.filter((p) => kindOf.get(p.methodId) === 'balance').reduce((s, p) => s + p.amount, 0)
+      if (onBalance > 0) {
+        if (!r.customerId) throw new HttpError(409, 'customer_required')
+        await customerOf(tx, tenantId, r.customerId, true)
+        await addCustomerOperation(tx, req.auth, { customerId: r.customerId, kind: 'receipt', amount: -onBalance, receiptId: id, receiptNumber: r.number, shiftId: r.shiftId })
+      }
       await tx.update(receipts).set({ status: 'closed', closedAt: new Date() }).where(eq(receipts.id, id))
       // Товары с учётом остатка списываются в момент оплаты.
       await adjustStockForReceipt(tx, id, -1)

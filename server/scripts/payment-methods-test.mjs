@@ -23,7 +23,7 @@ const admin = (await j('POST', '/pos/pin', { pin: '2222' }, act.deviceToken)).to
 
 const all = (await j('GET', '/payment-methods', null, panel)).list
 const shown = (await j('GET', '/pos/bootstrap', null, admin)).paymentMethods
-ok('kassa shows only cash and card', shown.length === 2 && shown.map((m) => m.kind).sort().join() === 'card,cash', shown.map((m) => m.name.uz).join(', '))
+ok('kassa shows cash, card and customer balance', shown.map((m) => m.kind).sort().join() === 'balance,card,cash', shown.map((m) => m.name.uz).join(', '))
 ok('Click/Payme kept but switched off', all.filter((m) => /Click|Payme/.test(m.name.uz)).every((m) => !m.active))
 ok('kassa cannot read the settings list', (await j('GET', '/payment-methods', null, admin)).s === 403)
 

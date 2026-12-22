@@ -14,6 +14,7 @@ const ACTIONS: Record<string, { uz: string; ru: string }> = {
   'receipt.discount': { uz: 'Chegirma o‘zgartirildi', ru: 'Изменена скидка' },
   'receipt.service': { uz: 'Xizmat haqi o‘zgartirildi', ru: 'Изменён процент обслуживания' },
   'receipt.close_unpaid': { uz: 'To‘lovsiz yopildi', ru: 'Закрыт без оплаты' },
+  'receipt.customer': { uz: 'Mijoz tanlandi', ru: 'Выбран клиент' },
   'receipt.pay': { uz: 'To‘lov qabul qilindi', ru: 'Принята оплата' },
   'receipt.close': { uz: 'Chek yopildi', ru: 'Чек закрыт' },
   'receipt.cancel': { uz: 'Savdo bekor qilindi', ru: 'Продажа отменена' },
@@ -229,6 +230,12 @@ export function ReceiptsScreen({
                     {t('receiptOwner')}: {detail.waiterName || '—'} · {detail.guests} 👤
                   </span>
                 </div>
+                {detail.customer && (
+                  <div className="kv">
+                    <span>{t('client')}</span>
+                    <b>{detail.customer.name}</b>
+                  </div>
+                )}
                 <div className="rc-items">
                   {live.length === 0 && <div className="muted">{t('emptyCheck')}</div>}
                   {live.map((i) => (

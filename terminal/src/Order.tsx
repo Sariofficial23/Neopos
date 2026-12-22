@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { ClientsDialog } from './Clients'
 import { api, money, qtyText, type Receipt, type ReceiptItem } from './api'
 import { useApp } from './app'
 import { mediaUrl } from './Brand'
@@ -21,6 +22,12 @@ const Icon = {
       <path d="M19 5 5 19" />
       <circle cx="7" cy="7" r="2.5" />
       <circle cx="17" cy="17" r="2.5" />
+    </>
+  ),
+  client: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
     </>
   ),
   comment: <path d="M4 5h16v11H9l-5 4z" />,
@@ -94,7 +101,7 @@ export function Order({ queue, receipt, setReceipt, onBack }: Props) {
   const fullCategory = (id: string) => menu?.categories.find((c) => c.id === id) ?? null
   const fullProduct = (id: string) => menu?.products.find((p) => p.id === id) ?? null
   const [query, setQuery] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<'pay' | 'discount' | 'comment' | 'guests' | 'move' | 'split' | 'merge' | 'waiter' | 'saleType' | null>(null)
+  const [dialog, setDialog] = useState<'clients' | 'pay' | 'discount' | 'comment' | 'guests' | 'move' | 'split' | 'merge' | 'waiter' | 'saleType' | null>(null)
   const [line, setLine] = useState<ReceiptItem | null>(null)
   const [busy, setBusy] = useState(false)
   const linesRef = useRef<HTMLUListElement>(null)
@@ -206,6 +213,7 @@ export function Order({ queue, receipt, setReceipt, onBack }: Props) {
     return (
       <PayScreen
         receipt={receipt}
+        setReceipt={setReceipt}
         onBack={() => setDialog(null)}
         onPaid={(change, closed, printReceipt, unpaid) => {
           toast(unpaid ? t('closedUnpaid') : change > 0 ? `${t('paid')} · ${t('change')}: ${money(change)}` : t('paid'))
@@ -238,6 +246,9 @@ export function Order({ queue, receipt, setReceipt, onBack }: Props) {
           <nav className="rail">
             <button title={t('back')} aria-label={t('back')} onClick={() => void back()}>
               <Svg>{Icon.back}</Svg>
+            </button>
+            <button title={t('clients')} aria-label={t('clients')} className={receipt.customer ? 'on' : ''} onClick={() => setDialog('clients')}>
+              <Svg>{Icon.client}</Svg>
             </button>
             {can('receipt.discount') && (
               <button
@@ -336,6 +347,11 @@ export function Order({ queue, receipt, setReceipt, onBack }: Props) {
           </ul>
 
           <div className="sum num">
+            {receipt.customer && (
+              <div>
+                {t('client')}: {receipt.customer.name}
+              </div>
+            )}
             {(receipt.discountAmount > 0 || receipt.serviceAmount > 0) && <div>{money(receipt.subtotal)}</div>}
             {receipt.discountAmount > 0 && (
               <div className="disc">
@@ -550,6 +566,17 @@ export function Order({ queue, receipt, setReceipt, onBack }: Props) {
         />
       )}
 
+      {dialog === 'clients' && (
+        <ClientsDialog
+          current={receipt.customer?.id ?? null}
+          onApply={async (customerId) => {
+            // Ждём свою очередь: ответ не должен затереть только что добавленные позиции.
+            await queue.current
+            setReceipt(await api<Receipt>(`${base}/customer`, { method: 'POST', body: { customerId } }))
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog === 'guests' && (
         <QtyDialog
           title={t('guests')}

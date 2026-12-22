@@ -120,7 +120,7 @@ export type ShiftSummary = {
   movements: {
     id: string
     kind: 'in' | 'out'
-    type: 'expense' | 'income' | 'collection' | null
+    type: 'expense' | 'income' | 'collection' | 'debt' | null
     category: string | null
     amount: number
     note: string | null
@@ -144,6 +144,25 @@ export type ReceiptItem = {
   sent: boolean
   voided: boolean
   comp?: boolean
+}
+
+/** Клиент; баланс меньше нуля — он должен заведению */
+export type Customer = { id: string; name: string; phone: string | null; note: string | null; balance: number }
+export type CustomerProfile = Customer & {
+  spent: number
+  discount: number
+  count: number
+  receipts: { id: string; number: number; total: number; closedAt: string | null; payments: { name: L10n; kind: string; amount: number }[] }[]
+  operations: {
+    id: string
+    kind: 'receipt' | 'cancel' | 'payment' | 'debt'
+    amount: number
+    receiptNumber: number | null
+    method: L10n | null
+    note: string | null
+    userName: string | null
+    createdAt: string
+  }[]
 }
 
 export type Receipt = {
@@ -170,6 +189,7 @@ export type Receipt = {
   /** Чек заблокирован: менять нельзя, пока не снимут блокировку */
   locked?: boolean
   lastItemAt?: string | null
+  customer?: Customer | null
   payments: { name: L10n; kind: string; amount: number }[]
   items: ReceiptItem[]
 }

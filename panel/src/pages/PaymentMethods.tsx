@@ -3,9 +3,10 @@ import { api, ApiError } from '../api'
 import { useI18n } from '../i18n'
 import { ErrorNote, Toggle } from '../ui'
 
-type Kind = 'cash' | 'card' | 'transfer' | 'other'
+type Kind = 'cash' | 'card' | 'transfer' | 'other' | 'balance'
 type Method = { id: string; kind: Kind; name: { uz: string; ru: string }; active: boolean; sort: number }
 
+// «Баланс клиента» у заведения один и создаётся сам: его можно переименовать и выключить.
 const KINDS: Kind[] = ['cash', 'card', 'transfer', 'other']
 
 /** «Способы оплаты»: что кассир видит в окне оплаты. Выключенный способ на кассе не показывается. */
@@ -98,9 +99,11 @@ export function PaymentMethodsCard() {
                 <button type="button" className="cursor-pointer font-medium text-brand-600 hover:underline" onClick={() => setEditing({ id: m.id, name: m.name[lang] })}>
                   {t('edit')}
                 </button>
-                <button type="button" className="cursor-pointer font-medium text-red-600 hover:underline" onClick={() => void remove(m)}>
-                  {t('delete')}
-                </button>
+                {m.kind !== 'balance' && (
+                  <button type="button" className="cursor-pointer font-medium text-red-600 hover:underline" onClick={() => void remove(m)}>
+                    {t('delete')}
+                  </button>
+                )}
               </span>
             </div>
           ))}

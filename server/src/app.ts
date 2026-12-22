@@ -13,6 +13,7 @@ import { offlineRoutes } from './offline/routes.js'
 import { adminRoutes } from './routes/admin.js'
 import { authRoutes } from './routes/auth.js'
 import { brandRoutes } from './routes/brand.js'
+import { customerRoutes } from './routes/customers.js'
 import { supplyRoutes } from './routes/supplies.js'
 import { syncRoutes } from './routes/sync.js'
 import { terminalRoutes } from './routes/terminals.js'
@@ -74,6 +75,7 @@ export async function buildApp(db: DB, opts: AppOptions = {}) {
   financeRoutes(app, db)
   brandRoutes(app, db)
   supplyRoutes(app, db)
+  customerRoutes(app, db)
   terminalRoutes(app, db)
   paymentMethodRoutes(app, db)
   if (offline) offlineRoutes(app, db)

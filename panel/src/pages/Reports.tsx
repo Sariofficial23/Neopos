@@ -372,7 +372,7 @@ export function ReportsPage() {
                   .filter((c) => c.type !== 'collection')
                   .map((c, i) => ({
                     key: `${c.type}-${c.parent ?? ''}-${c.name ?? ''}-${i}`,
-                    name: `${c.type === 'income' ? '＋ ' : ''}${c.parent ? `${c.parent} → ` : ''}${c.name ?? t('noCategory')}`,
+                    name: `${c.type === 'income' || c.type === 'debt' ? '＋ ' : ''}${c.parent ? `${c.parent} → ` : ''}${c.type === 'debt' ? t('debtReturned') : (c.name ?? t('noCategory'))}`,
                     qty: String(c.count),
                     amount: c.amount,
                   }))}

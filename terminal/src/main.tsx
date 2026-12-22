@@ -7,6 +7,7 @@ import './clopos.css'
 import './clopos-extra.css'
 import './clopos-pay.css'
 import './brand.css'
+import './clients.css'
 
 installTapSound()
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, money, type Receipt } from './api'
 import { useApp } from './app'
+import { ClientsDialog } from './Clients'
 
 /**
  * Закрытие счёта на весь экран, как в Clopos: слева «Расчёт сдачи» и цифровая клавиатура,
@@ -9,10 +10,12 @@ import { useApp } from './app'
  */
 export function PayScreen({
   receipt,
+  setReceipt,
   onBack,
   onPaid,
 }: {
   receipt: Receipt
+  setReceipt: (r: Receipt) => void
   onBack: () => void
   onPaid: (change: number, closed: Receipt, printReceipt: boolean, unpaid?: boolean) => void
 }) {
@@ -27,13 +30,17 @@ export function PayScreen({
   const [fresh, setFresh] = useState(true)
   const [printIt, setPrintIt] = useState(boot.print.receipt)
   const [busy, setBusy] = useState(false)
+  // Окно «Клиенты»: id — способ «Баланс клиента», который включится, когда клиента выберут.
+  const [clients, setClients] = useState<{ then: string | null } | null>(null)
+  const customer = receipt.customer ?? null
+  const onBalance = methods.some((m) => m.kind === 'balance' && Number(amounts[m.id] || 0) > 0)
 
   const value = (id: string) => Number(amounts[id] || 0)
   const paid = methods.reduce((s, m) => s + value(m.id), 0)
   const diff = paid - total
   const cashPaid = methods.filter((m) => m.kind === 'cash').reduce((s, m) => s + value(m.id), 0)
   // Сдачу дают только с наличных: картой нельзя заплатить больше суммы чека.
-  const valid = diff >= 0 && diff <= cashPaid && paid > 0
+  const valid = diff >= 0 && diff <= cashPaid && paid > 0 && (!onBalance || !!customer)
 
   // Наличные и карта всегда стоят строками; остальные способы — кнопками, пока по ним нет суммы.
   const isRow = (m: (typeof methods)[number]) => m.kind === 'cash' || m.kind === 'card' || value(m.id) > 0 || m.id === active
@@ -42,6 +49,12 @@ export function PayScreen({
 
   /** Выбор способа: на него переходит всё, что ещё не покрыто остальными. */
   function pick(id: string) {
+    // В долг записывают на конкретного клиента: сначала выбираем его.
+    if (!customer && methods.find((m) => m.id === id)?.kind === 'balance') return setClients({ then: id })
+    cover(id)
+  }
+
+  function cover(id: string) {
     const others = paid - value(id)
     if (others >= total) setAmounts({ [id]: String(total) })
     else if (!value(id)) setAmounts((a) => ({ ...a, [id]: String(Math.max(0, total - others)) }))
@@ -57,6 +70,14 @@ export function PayScreen({
       return { ...a, [active]: next }
     })
     setFresh(false)
+  }
+
+  async function applyCustomer(customerId: string | null) {
+    const next = await api<Receipt>(`/pos/receipts/${receipt.id}/customer`, { method: 'POST', body: { customerId } })
+    setReceipt(next)
+    if (next.customer && clients?.then) cover(clients.then)
+    // Клиента убрали — на баланс закрывать некому, возвращаем сумму на первый способ.
+    if (!next.customer && onBalance && first) cover(first.id)
   }
 
   async function submit() {
@@ -90,6 +111,8 @@ export function PayScreen({
   // Клавиатура компьютера: цифры, Backspace, Enter — закрыть, Esc — назад.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Пока открыто окно клиентов, цифры печатают в нём, а не в сумме.
+      if (clients) return
       if (/^[0-9]$/.test(e.key)) key(e.key)
       else if (e.key === 'Backspace') key('back')
       else if (e.key === 'Enter') void submit()
@@ -152,6 +175,23 @@ export function PayScreen({
             ))}
           </div>
 
+          {customer && (
+            <button className="pay-client" onClick={() => setClients({ then: null })}>
+              <span className="cl-ava">{customer.name.slice(0, 1).toUpperCase()}</span>
+              <span>
+                {customer.name}
+                <small className="num">{customer.phone ?? '---'}</small>
+              </span>
+              <span className="num">
+                <small>{t('clBalance')}</small>
+                <b className={customer.balance < 0 ? 'debt' : ''}>
+                  {customer.balance < 0 ? '−' : ''}
+                  {money(Math.abs(customer.balance))}
+                </b>
+              </span>
+            </button>
+          )}
+
           {buttons.length > 0 && (
             <div className="pay-more">
               {buttons.map((m) => (
@@ -180,6 +220,7 @@ export function PayScreen({
           </div>
         </section>
       </div>
+      {clients && <ClientsDialog current={customer?.id ?? null} onApply={applyCustomer} onClose={() => setClients(null)} />}
     </>
   )
 }

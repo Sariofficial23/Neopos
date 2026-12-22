@@ -12,6 +12,7 @@ const words = {
   noTable: { uz: 'Stolsiz', ru: 'Без стола' },
   receipt: { uz: 'Chek', ru: 'Чек' },
   waiter: { uz: 'Ofitsiant', ru: 'Официант' },
+  client: { uz: 'Mijoz', ru: 'Клиент' },
   guests: { uz: 'Mehmonlar', ru: 'Гостей' },
   cancel: { uz: 'BEKOR QILINDI', ru: 'ОТМЕНА' },
   note: { uz: 'Izoh', ru: 'Заметка' },
@@ -81,6 +82,7 @@ export function guestReceipt(r: Receipt, boot: Boot, lang: Lang, opts: { final: 
       ${kv(`${words.receipt[lang]} №${r.number}`, boot.print.showTime ? time(opts.final && r.closedAt ? r.closedAt : new Date()) : '')}
       ${kv(esc(place(r, boot, lang)), boot.print.showGuests ? `${words.guests[lang]}: ${r.guests}` : '')}
       ${boot.print.showWaiter ? kv(words.waiter[lang], esc(r.waiterName ?? '')) : ''}
+      ${opts.final && r.customer ? kv(words.client[lang], esc(r.customer.name)) : ''}
       <hr />
       ${live
         .map(
@@ -122,6 +124,7 @@ export function shiftReport(s: ShiftSummary, boot: Boot, lang: Lang, shiftNumber
     expense: { uz: 'Xarajat', ru: 'Расход' },
     income: { uz: 'Kirim', ru: 'Доход' },
     collection: { uz: 'Inkassatsiya', ru: 'Инкассация' },
+    debt: { uz: 'Qarz qaytarildi', ru: 'Возврат долга' },
     expected: { uz: 'KASSADA', ru: 'В КАССЕ' },
     printed: { uz: 'Chop etildi', ru: 'Напечатано' },
   }

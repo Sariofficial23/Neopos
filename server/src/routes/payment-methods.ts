@@ -19,6 +19,9 @@ const body = z.object({
   sort: z.number().int().min(0).max(1000).default(0),
 })
 
+/** «Баланс клиента» (kind balance) есть у каждого заведения один: его можно переименовать и выключить, но не создать и не удалить. */
+const patchBody = body.extend({ kind: z.enum(['cash', 'card', 'transfer', 'other', 'balance']) })
+
 /** Способы оплаты заведения: владелец добавляет и выключает их в панели, касса показывает только включённые. */
 export function paymentMethodRoutes(app: FastifyInstance, db: DB) {
   const { requirePerm } = makeAuthGuards(db)
@@ -32,7 +35,7 @@ export function paymentMethodRoutes(app: FastifyInstance, db: DB) {
     const [{ n }] = await db
       .select({ n: count() })
       .from(paymentMethods)
-      .where(and(eq(paymentMethods.tenantId, tenantId), eq(paymentMethods.active, true), ne(paymentMethods.id, exceptId)))
+      .where(and(eq(paymentMethods.tenantId, tenantId), eq(paymentMethods.active, true), ne(paymentMethods.kind, 'balance'), ne(paymentMethods.id, exceptId)))
     if (n === 0) throw new HttpError(409, 'last_payment_method')
   }
 
@@ -49,8 +52,11 @@ export function paymentMethodRoutes(app: FastifyInstance, db: DB) {
 
   app.patch('/api/payment-methods/:id', edit, async (req) => {
     const { id } = idParam.parse(req.params)
-    const data = body.parse(req.body)
-    if (!data.active) await assertOneActiveLeft(req.auth.tenantId, id)
+    const data = patchBody.parse(req.body)
+    const [old] = await db.select({ kind: paymentMethods.kind }).from(paymentMethods).where(and(eq(paymentMethods.id, id), eq(paymentMethods.tenantId, req.auth.tenantId)))
+    if (!old) throw new HttpError(404, 'not_found')
+    if ((old.kind === 'balance') !== (data.kind === 'balance')) throw new HttpError(400, 'validation')
+    if (!data.active && old.kind !== 'balance') await assertOneActiveLeft(req.auth.tenantId, id)
     const [row] = await db
       .update(paymentMethods)
       .set(data)
@@ -64,6 +70,8 @@ export function paymentMethodRoutes(app: FastifyInstance, db: DB) {
   app.delete('/api/payment-methods/:id', edit, async (req) => {
     const { id } = idParam.parse(req.params)
     const tenantId = req.auth.tenantId
+    const [old] = await db.select({ kind: paymentMethods.kind }).from(paymentMethods).where(and(eq(paymentMethods.id, id), eq(paymentMethods.tenantId, tenantId)))
+    if (old?.kind === 'balance') throw new HttpError(409, 'payment_method_used')
     const [{ n }] = await db.select({ n: count() }).from(payments).where(eq(payments.methodId, id))
     if (n > 0) throw new HttpError(409, 'payment_method_used')
     await assertOneActiveLeft(tenantId, id)

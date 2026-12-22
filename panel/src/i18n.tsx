@@ -14,7 +14,6 @@ const dict = {
   no: { uz: 'Yo‘q', ru: 'Нет' },
   active: { uz: 'Faol', ru: 'Активен' },
   inactive: { uz: 'Nofaol', ru: 'Отключён' },
-  soon: { uz: 'Bu bo‘lim keyingi bosqichda tayyorlanadi.', ru: 'Этот раздел появится на следующем этапе.' },
   confirmDelete: { uz: 'Rostdan ham o‘chirilsinmi?', ru: 'Действительно удалить?' },
 
   // Вход
@@ -196,6 +195,7 @@ const dict = {
   'payKind.cash': { uz: 'naqd (qaytim beriladi)', ru: 'наличные (со сдачей)' },
   'payKind.card': { uz: 'karta', ru: 'карта' },
   'payKind.transfer': { uz: 'o‘tkazma', ru: 'перевод' },
+  'payKind.balance': { uz: 'qarzga', ru: 'в долг' },
   'payKind.other': { uz: 'boshqa', ru: 'прочее' },
   'err.last_payment_method': { uz: 'Kamida bitta to‘lov turi yoqilgan bo‘lishi kerak', ru: 'Хотя бы один способ оплаты должен быть включён' },
   'err.payment_method_used': {
@@ -231,6 +231,7 @@ const dict = {
   catInside: { uz: 'Ichida', ru: 'Внутри' },
   catDeleteWithSubs: { uz: 'Ichki kategoriyalari bilan birga o‘chiriladi. Eski operatsiyalar saqlanadi.', ru: 'Удалится вместе с вложенными. Прошлые операции сохранятся.' },
   cashExpense: { uz: 'Kassadan xarajatlar', ru: 'Расходы из кассы' },
+  debtReturned: { uz: 'Qarz qaytarildi', ru: 'Возврат долга' },
   cashIncome: { uz: 'Kassaga kirimlar', ru: 'Доходы в кассу' },
   cashCollection: { uz: 'Inkassatsiya', ru: 'Инкассация' },
   cashByCategory: { uz: 'Kassa operatsiyalari kategoriyalar bo‘yicha', ru: 'Операции кассы по категориям' },
@@ -446,6 +447,7 @@ const dict = {
   'act.receipt.move': { uz: 'Stol ko‘chirildi', ru: 'Перенос стола' },
   'act.receipt.split': { uz: 'Hisob bo‘lindi', ru: 'Счёт разделён' },
   'act.receipt.merge': { uz: 'Cheklar birlashtirildi', ru: 'Чеки объединены' },
+  'act.receipt.customer': { uz: 'Mijoz tanlandi', ru: 'Выбран клиент' },
   'act.receipt.waiter': { uz: 'Chek egasi o‘zgartirildi', ru: 'Изменён владелец чека' },
   'act.receipt.sale_type': { uz: 'Sotuv turi o‘zgartirildi', ru: 'Изменён способ продажи' },
   'act.receipt.lock': { uz: 'Chek bloklandi', ru: 'Чек заблокирован' },

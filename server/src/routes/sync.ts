@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, gte, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
+import { and, asc, eq, getTableColumns, gte, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
 import type { PgTable } from 'drizzle-orm/pg-core'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
@@ -70,7 +70,7 @@ function reviveRows(table: AnyTable, rows: Row[]): Row[] {
 }
 
 /** Вставка или обновление по id. Строки с пустым parentId идут первыми (ссылки внутри таблицы). */
-async function upsert(conn: Pick<DB, 'insert'>, table: AnyTable, rows: Row[], keep: string[] = []) {
+async function upsert(conn: Pick<DB, 'insert'>, table: AnyTable, rows: Row[], keep: string[] = [], onlyIf?: ReturnType<typeof sql>) {
   if (!rows.length) return
   const cols = getTableColumns(table) as Record<string, { name: string }>
   const set: Record<string, unknown> = {}
@@ -85,9 +85,36 @@ async function upsert(conn: Pick<DB, 'insert'>, table: AnyTable, rows: Row[], ke
         target: table.id,
         set: set as never,
         // Строку другого заведения перезаписать нельзя, даже зная её id.
-        ...(table.tenantId ? { setWhere: sql`${table.tenantId} = excluded."tenant_id"` } : {}),
+        ...(table.tenantId ? { setWhere: onlyIf ? sql`${table.tenantId} = excluded."tenant_id" and ${onlyIf}` : sql`${table.tenantId} = excluded."tenant_id"` } : {}),
       })
   }
+}
+
+// ───────────── Клиенты и их счета ─────────────
+
+/**
+ * У клиентов два хозяина: их заводят и на кассе, и в панели. Поэтому обмен идёт в обе стороны:
+ * профиль — побеждает более поздняя правка, операции только добавляются и никогда не меняются.
+ */
+async function customersSince(db: DB, tenantId: string, since: Date | null) {
+  const [customers, customerOperations] = await Promise.all([
+    db.select().from(s.customers).where(and(eq(s.customers.tenantId, tenantId), since ? gte(s.customers.updatedAt, since) : undefined)),
+    db
+      .select()
+      .from(s.customerOperations)
+      .where(and(eq(s.customerOperations.tenantId, tenantId), since ? gte(s.customerOperations.createdAt, since) : undefined))
+      .orderBy(asc(s.customerOperations.createdAt)),
+  ])
+  return { customers: customers as Row[], customerOperations: customerOperations as Row[] }
+}
+
+const putCustomers = (tx: Pick<DB, 'insert'>, rows: Row[]) => upsert(tx, s.customers, rows, [], sql`${s.customers.updatedAt} < excluded."updated_at"`)
+const putOperations = async (tx: Pick<DB, 'insert'>, rows: Row[]) => {
+  for (let i = 0; i < rows.length; i += 200)
+    await tx
+      .insert(s.customerOperations)
+      .values(reviveRows(s.customerOperations, rows.slice(i, i + 200)) as never)
+      .onConflictDoNothing()
 }
 
 // ───────────── Облако: что отдаём и что принимаем ─────────────
@@ -99,6 +126,8 @@ const pushBody = z.object({
   payments: z.array(z.record(z.string(), z.unknown())).max(20_000).default([]),
   cashMovements: z.array(z.record(z.string(), z.unknown())).max(5000).default([]),
   auditLog: z.array(z.record(z.string(), z.unknown())).max(100_000).default([]),
+  customers: z.array(z.record(z.string(), z.unknown())).max(50_000).default([]),
+  customerOperations: z.array(z.record(z.string(), z.unknown())).max(100_000).default([]),
   /** Когда кассы заведения были на связи с главным терминалом — чтобы в панели горело «Онлайн» */
   terminalsSeen: z.array(z.object({ id: z.string().uuid(), lastSeenAt: z.string().datetime({ offset: true }) })).max(500).default([]),
 })
@@ -198,7 +227,9 @@ export function syncRoutes(app: FastifyInstance, db: DB) {
     // Логотип и фото заведения тяжёлые — отдаём только по запросу (?media=1).
     const media = (req.query as { media?: string }).media === '1' ? ((await db.select().from(s.brandMedia).where(eq(s.brandMedia.tenantId, tenantId))) as Row[]) : null
     const itemMedia = media ? ((await db.select().from(s.itemMedia).where(eq(s.itemMedia.tenantId, tenantId))) as Row[]) : null
-    return { tenant, pinKey: pinKey(tenantId), tables, base: { receipt, shift }, seed, media, itemMedia, serverTime: new Date().toISOString() }
+    const { customersSince: from } = z.object({ customersSince: z.string().datetime({ offset: true }).optional() }).parse(req.query)
+    const clients = await customersSince(db, tenantId, from ? new Date(from) : null)
+    return { tenant, ...clients, pinKey: pinKey(tenantId), tables, base: { receipt, shift }, seed, media, itemMedia, serverTime: new Date().toISOString() }
   })
 
   app.post('/api/sync/push', { bodyLimit: 30_000_000 }, async (req) => {
@@ -215,6 +246,8 @@ export function syncRoutes(app: FastifyInstance, db: DB) {
     // Главный терминал вправе прислать данные только своего заведения.
     for (const [name] of SALES) if (body[name].some((r) => r.tenantId !== tenantId)) throw new HttpError(403, 'forbidden')
 
+    for (const name of ['customers', 'customerOperations']) if (body[name].some((r) => r.tenantId !== tenantId)) throw new HttpError(403, 'forbidden')
+
     const receiptIds = body.receipts.map((r) => String(r.id))
     return db.transaction(async (tx) => {
       const before = receiptIds.length
@@ -228,6 +261,9 @@ export function syncRoutes(app: FastifyInstance, db: DB) {
       // Остаток считает облако. Сначала возвращаем товар по чекам, которые были закрыты…
       for (const id of receiptIds) if (prev.get(id) === 'closed') await adjustStockForReceipt(tx, id, 1, true)
 
+      // Клиенты — раньше чеков: чек на них ссылается.
+      await putCustomers(tx, body.customers)
+      await putOperations(tx, body.customerOperations)
       // Отметка «сообщено в Telegram» ведётся только в облаке: присланная запись её не сбрасывает.
       for (const [name, table] of SALES) await upsert(tx, table, body[name], name === 'auditLog' ? ['notifiedAt'] : [])
 
@@ -277,9 +313,11 @@ async function cloudCall<T>(path: string, init: { method?: string; body?: unknow
   return (await res.json()) as T
 }
 
-type Pulled = { tenant: Row & { id: string }; pinKey: string; tables: Record<string, Row[]>; base: { receipt: number; shift: number }; seed: Record<string, Row[]>; media?: Row[] | null; itemMedia?: Row[] | null }
+type Pulled = { tenant: Row & { id: string }; pinKey: string; tables: Record<string, Row[]>; base: { receipt: number; shift: number }; seed: Record<string, Row[]>; media?: Row[] | null; itemMedia?: Row[] | null; customers?: Row[]; customerOperations?: Row[]; serverTime?: string }
 /** Логотип и фото забираем при первом обмене и затем раз в ~10 минут. */
 let pulls = 0
+/** С какого момента (по часам облака) забирать клиентов; после запуска — всех. */
+let customersFrom: string | null = null
 
 /** Сохраняем ключ ПИН-кодов и базу нумерации на диск: после перезапуска без интернета они должны быть на месте. */
 async function remember(db: DB, tenantId: string, key: string, base: { receipt: number; shift: number }, pushedAt: Date | null = lastPush) {
@@ -311,12 +349,15 @@ export async function restoreLocalState(db: DB) {
 /** Забрать настройки из облака и записать их в локальную базу. */
 export async function pullFromCloud(db: DB) {
   const withMedia = pulls++ % 30 === 0
-  const data = await cloudCall<Pulled>(withMedia ? '/sync/pull?media=1' : '/sync/pull')
+  const query = new URLSearchParams({ ...(withMedia ? { media: '1' } : {}), ...(customersFrom ? { customersSince: customersFrom } : {}) }).toString()
+  const data = await cloudCall<Pulled>(`/sync/pull${query ? `?${query}` : ''}`)
   const tenantId = data.tenant.id
   await db.transaction(async (tx) => {
     await upsert(tx, s.tenants as unknown as AnyTable, [data.tenant])
     // Кто из касс на связи, знает главный терминал (кассы отмечаются у него), а не облако.
     for (const [name, table] of CONFIG) await upsert(tx, table, data.tables[name] ?? [], name === 'terminals' ? ['lastSeenAt', 'syncAt'] : [])
+    await putCustomers(tx, data.customers ?? [])
+    await putOperations(tx, data.customerOperations ?? [])
     // Открытую смену из облака берём только на пустой базе: дальше продажами владеет главный терминал.
     const [{ n }] = await tx.select({ n: sql<number>`count(*)::int`.mapWith(Number) }).from(s.shifts).where(eq(s.shifts.tenantId, tenantId))
     if (n === 0) for (const [name, table] of SALES) if (name !== 'auditLog') await upsert(tx, table, data.seed[name] ?? [])
@@ -330,6 +371,7 @@ export async function pullFromCloud(db: DB) {
       await upsert(tx, s.itemMedia as unknown as AnyTable, data.itemMedia)
     }
   })
+  if (data.serverTime) customersFrom = new Date(new Date(data.serverTime).getTime() - 15 * 60_000).toISOString()
   // Что удалено в облаке, убираем и здесь. Если на строку ещё ссылаются чеки — оставляем (не страшно).
   for (const [name, table] of [...CONFIG].reverse()) {
     // Терминалы не трогаем: кассы, подключённые прямо к главному терминалу, известны только ему.
@@ -353,18 +395,19 @@ export async function pushToCloud(db: DB, tenantId: string, since: Date | null) 
     .select()
     .from(s.shifts)
     .where(and(eq(s.shifts.tenantId, tenantId), or(isNull(s.shifts.closedAt), gte(s.shifts.closedAt, from))))
-  if (!shifts.length) return 0
+  const clients = await customersSince(db, tenantId, since ? from : null)
+  if (!shifts.length && !clients.customers.length && !clients.customerOperations.length) return 0
   const shiftIds = shifts.map((x) => x.id)
-  const receipts = await db.select().from(s.receipts).where(inArray(s.receipts.shiftId, shiftIds))
+  const receipts = shiftIds.length ? await db.select().from(s.receipts).where(inArray(s.receipts.shiftId, shiftIds)) : []
   const rids = receipts.map((x) => x.id)
   const receiptItems = rids.length ? await db.select().from(s.receiptItems).where(inArray(s.receiptItems.receiptId, rids)) : []
   const payments = rids.length ? await db.select().from(s.payments).where(inArray(s.payments.receiptId, rids)) : []
-  const cashMovements = await db.select().from(s.cashMovements).where(inArray(s.cashMovements.shiftId, shiftIds))
-  const oldest = shifts.reduce((a, x) => (x.openedAt < a ? x.openedAt : a), shifts[0].openedAt)
+  const cashMovements = shiftIds.length ? await db.select().from(s.cashMovements).where(inArray(s.cashMovements.shiftId, shiftIds)) : []
+  const oldest = shifts.reduce((a, x) => (x.openedAt < a ? x.openedAt : a), shifts[0]?.openedAt ?? from)
   const auditLog = await db.select().from(s.auditLog).where(and(eq(s.auditLog.tenantId, tenantId), gte(s.auditLog.createdAt, oldest)))
   const seen = await db.select({ id: s.terminals.id, lastSeenAt: s.terminals.lastSeenAt }).from(s.terminals).where(eq(s.terminals.tenantId, tenantId))
   const terminalsSeen = seen.filter((t) => t.lastSeenAt).map((t) => ({ id: t.id, lastSeenAt: t.lastSeenAt!.toISOString() }))
-  await cloudCall('/sync/push', { method: 'POST', body: { shifts, receipts, receiptItems, payments, cashMovements, auditLog, terminalsSeen } })
+  await cloudCall('/sync/push', { method: 'POST', body: { shifts, receipts, receiptItems, payments, cashMovements, auditLog, terminalsSeen, ...clients } })
   return receipts.length
 }
 

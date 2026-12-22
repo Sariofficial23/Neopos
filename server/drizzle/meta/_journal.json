@@ -127,6 +127,13 @@
       "when": 1795602122860,
       "tag": "0017_medical_the_captain",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797929077223,
+      "tag": "0018_customer_accounts",
+      "breakpoints": true
     }
   ]
 }

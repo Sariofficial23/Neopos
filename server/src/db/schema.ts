@@ -261,7 +261,7 @@ export const saleTypes = pgTable('sale_types', {
 export const paymentMethods = pgTable('payment_methods', {
   id: id(),
   tenantId: tenantRef(),
-  /** cash | card | transfer | other */
+  /** cash | card | transfer | other | balance (на баланс клиента, то есть в долг) */
   kind: text('kind').notNull().default('cash'),
   name: jsonb('name').$type<L10n>().notNull(),
   active: boolean('active').notNull().default(true),
@@ -287,8 +287,39 @@ export const customers = pgTable(
     note: text('note'),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     createdAt: createdAt(),
+    /** Последнее изменение профиля: при обмене кассы с облаком побеждает более позднее */
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('customers_tenant_idx').on(t.tenantId)],
+)
+
+/**
+ * Счёт клиента. Строки только добавляются; баланс — их сумма (минус — клиент должен).
+ * На чек, смену и способ оплаты намеренно нет ссылок: главный терминал получает эти строки
+ * из облака и тогда, когда самих старых чеков у него нет.
+ */
+export const customerOperations = pgTable(
+  'customer_operations',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    /** receipt — чек закрыт на баланс, cancel — такой чек вернули или открыли снова, payment — клиент внёс деньги, debt — долг записан вручную */
+    kind: text('kind').notNull(),
+    /** Плюс — баланс вырос (вернул деньги), минус — взял в долг */
+    amount: money('amount'),
+    receiptId: uuid('receipt_id'),
+    receiptNumber: integer('receipt_number'),
+    shiftId: uuid('shift_id'),
+    /** Снимок названия способа, которым вернули деньги */
+    method: jsonb('method').$type<L10n>(),
+    note: text('note'),
+    userName: text('user_name'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('customer_ops_customer_idx').on(t.customerId, t.createdAt), index('customer_ops_tenant_idx').on(t.tenantId, t.createdAt), index('customer_ops_receipt_idx').on(t.receiptId)],
 )
 
 export const shifts = pgTable(
@@ -326,7 +357,7 @@ export const cashMovements = pgTable('cash_movements', {
     .references(() => users.id),
   /** in — деньги в кассу, out — из кассы */
   kind: text('kind').notNull(),
-  /** expense — расход, income — доход, collection — инкассация (владелец забрал выручку) */
+  /** expense — расход, income — доход, collection — инкассация (владелец забрал выручку), debt — клиент вернул долг наличными */
   type: text('type'),
   categoryId: uuid('category_id').references(() => financeCategories.id),
   amount: money('amount'),

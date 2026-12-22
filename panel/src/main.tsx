@@ -3,8 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AdminApp } from './admin/Admin'
 import './index.css'
-import { I18nProvider, useI18n, type Key } from './i18n'
+import { I18nProvider, useI18n } from './i18n'
 import { Layout } from './Layout'
+import { CustomersPage } from './pages/Customers'
 import { HallsPage } from './pages/Halls'
 import { Login } from './pages/Login'
 import { OFFLINE } from './offline'
@@ -33,16 +34,6 @@ function Dashboard() {
   )
 }
 
-function Soon({ title }: { title: Key }) {
-  const { t } = useI18n()
-  return (
-    <div className="mx-auto max-w-5xl">
-      <h1 className="text-2xl font-semibold">{t(title)}</h1>
-      <div className="card mt-5 p-8 text-center text-sm text-slate-500">{t('soon')}</div>
-    </div>
-  )
-}
-
 function App() {
   const { me, loading } = useSession()
   const { t } = useI18n()
@@ -56,7 +47,7 @@ function App() {
         <Route path="halls" element={<HallsPage />} />
         <Route path="receipts" element={<ReceiptsPage />} />
         <Route path="reports" element={<ReportsPage />} />
-        <Route path="customers" element={<Soon title="navCustomers" />} />
+        <Route path="customers" element={<CustomersPage />} />
         <Route path="staff" element={<StaffPage />} />
         <Route path="roles" element={<RolesPage />} />
         <Route path="supplies" element={<SuppliesPage />} />

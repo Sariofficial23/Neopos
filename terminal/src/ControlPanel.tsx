@@ -3,6 +3,7 @@ import { api, money, type L10n, type Receipt } from './api'
 import { useApp } from './app'
 import type { Key } from './i18n'
 import { BackupDialog } from './Backup'
+import { ClientsDialog } from './Clients'
 import { DevicesDialog } from './Devices'
 import { LocalNetDialog } from './LocalNet'
 import { Dialog } from './Dialogs'
@@ -24,6 +25,12 @@ const icons: Record<string, ReactNode> = {
       <path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5M19 8v6M16 11h6" />
     </>
   ),
+  clients: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
+    </>
+  ),
   devices: <path d="M3 5h12v9H3zM6 18h6M9 14v4M17 9h4v10h-4zM19 16v.01" />,
   refresh: <path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" />,
   fullscreen: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
@@ -41,7 +48,7 @@ function Tile({ icon, label, onClick, tone }: { icon: string; label: string; onC
   )
 }
 
-type Panel = 'receipts' | 'menu' | 'report' | 'cash' | 'archive' | 'staff' | 'devices' | 'lan' | 'backup' | null
+type Panel = 'clients' | 'receipts' | 'menu' | 'report' | 'cash' | 'archive' | 'staff' | 'devices' | 'lan' | 'backup' | null
 
 /** «Панель управления» кассы: открывается кнопкой ☰ в правом верхнем углу. */
 export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; onOpenReceipt: (r: Receipt) => void }) {
@@ -90,6 +97,7 @@ export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; on
           <Tile icon="archive" tone="#4d6691" label={t('receiptsTitle')} onClick={() => setPanel('receipts')} />
           <Tile icon="report" tone="#5b45e0" label={t('cpReport')} onClick={() => setPanel('report')} />
           {can('shift.cash_movement') && <Tile icon="cash" tone="#22b866" label={t('cpCash')} onClick={() => setPanel('cash')} />}
+          <Tile icon="clients" tone="#e0457b" label={t('clients')} onClick={() => setPanel('clients')} />
           <Tile icon="archive" tone="#ff9f0a" label={t('cpArchive')} onClick={() => setPanel('archive')} />
           {can('staff.edit') && <Tile icon="staff" tone="#bf5af2" label={t('cpStaff')} onClick={() => setPanel('staff')} />}
           <Tile icon="devices" tone="#5e5ce6" label={t('cpDevices')} onClick={() => setPanel('devices')} />
@@ -119,6 +127,7 @@ export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; on
       {panel === 'report' && <ReportDialog onClose={() => setPanel(null)} />}
       {panel === 'cash' && <CashDialog onClose={() => setPanel(null)} />}
 
+      {panel === 'clients' && <ClientsDialog onClose={() => setPanel(null)} />}
       {panel === 'staff' && <StaffDialog onClose={() => setPanel(null)} />}
       {panel === 'devices' && <DevicesDialog onClose={() => setPanel(null)} />}
       {panel === 'backup' && <BackupDialog t={t} onClose={() => setPanel(null)} />}

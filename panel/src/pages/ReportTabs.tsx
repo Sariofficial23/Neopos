@@ -247,6 +247,8 @@ export function HistoryReport({ period }: { period: Period }) {
         const nm = (v: unknown) => (v && typeof v === 'object' ? ((v as L10n)[lang] ?? '—') : '—')
         return `${nm(d.from)} → ${nm(d.to)}`
       }
+      case 'receipt.customer':
+        return String(d.name ?? '—')
       case 'receipt.waiter':
       case 'receipt.move':
         return `${String(d.from ?? '—')} → ${String(d.to ?? '—')}`
