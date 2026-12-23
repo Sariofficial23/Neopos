@@ -60,6 +60,7 @@ const exp0 = before.summary?.expectedCash ?? before.expectedCash
 const exp1 = after.summary?.expectedCash ?? after.expectedCash
 ok('expected cash moves by +20000-15000-5000', exp1 === exp0, `${exp0} -> ${exp1}`)
 const mv = (after.summary ?? after).movements ?? []
+ok('waiter does not see shift money', (await j('GET', '/pos/shift', null, waiter)).summary === null)
 ok('movement carries category name', mv.some((m) => m.type === 'expense' && m.category === expense.name))
 
 // Отчёт панели

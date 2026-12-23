@@ -54,6 +54,8 @@ type Panel = 'clients' | 'receipts' | 'menu' | 'report' | 'cash' | 'archive' | '
 export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; onOpenReceipt: (r: Receipt) => void }) {
   const { boot, lang, t, tErr, can, toast, logout } = useApp()
   const [panel, setPanel] = useState<Panel>(null)
+  // Официанту без прав нужны только меню и свои чеки. Остальное — тем, кто ведёт кассу или настраивает заведение.
+  const cashier = can('shift.open_close')
 
   async function refresh() {
     // В приложении для Windows сначала проверяем новую версию программы, затем обновляем экран кассы.
@@ -95,17 +97,17 @@ export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; on
         <div className="cp-grid">
           <Tile icon="menu" tone="#925d30" label={t('dishMenu')} onClick={() => setPanel('menu')} />
           <Tile icon="archive" tone="#4d6691" label={t('receiptsTitle')} onClick={() => setPanel('receipts')} />
-          <Tile icon="report" tone="#5b45e0" label={t('cpReport')} onClick={() => setPanel('report')} />
+          {(cashier || can('reports.view')) && <Tile icon="report" tone="#5b45e0" label={t('cpReport')} onClick={() => setPanel('report')} />}
           {can('shift.cash_movement') && <Tile icon="cash" tone="#22b866" label={t('cpCash')} onClick={() => setPanel('cash')} />}
-          <Tile icon="clients" tone="#e0457b" label={t('clients')} onClick={() => setPanel('clients')} />
-          <Tile icon="archive" tone="#ff9f0a" label={t('cpArchive')} onClick={() => setPanel('archive')} />
+          {(cashier || can('shift.cash_movement') || can('customers.view')) && <Tile icon="clients" tone="#e0457b" label={t('clients')} onClick={() => setPanel('clients')} />}
+          {(cashier || can('receipt.see_all')) && <Tile icon="archive" tone="#ff9f0a" label={t('cpArchive')} onClick={() => setPanel('archive')} />}
           {can('staff.edit') && <Tile icon="staff" tone="#bf5af2" label={t('cpStaff')} onClick={() => setPanel('staff')} />}
-          <Tile icon="devices" tone="#5e5ce6" label={t('cpDevices')} onClick={() => setPanel('devices')} />
+          {(cashier || can('settings.edit')) && <Tile icon="devices" tone="#5e5ce6" label={t('cpDevices')} onClick={() => setPanel('devices')} />}
           {/* Офлайн-версия: меню, цены, сотрудники и отчёты — в бэк-офисе, вход по логину и паролю */}
           {ON_MAIN && desktop?.openPanel && can('settings.edit') && <Tile icon="report" tone="#5b45e0" label={t('backOffice')} onClick={() => void desktop!.openPanel!()} />}
           {ON_MAIN && desktop?.backupStatus && can('settings.edit') && <Tile icon="archive" tone="#22b866" label={t('bkTitle')} onClick={() => setPanel('backup')} />}
           {/* Локальная сеть (главный терминал, работа без интернета) — только в приложении для Windows */}
-          {desktop && <Tile icon="lan" tone="#1fb89a" label={t('lanTitle')} onClick={() => setPanel('lan')} />}
+          {desktop && (cashier || can('settings.edit')) && <Tile icon="lan" tone="#1fb89a" label={t('lanTitle')} onClick={() => setPanel('lan')} />}
         </div>
         <div className="cp-grid cp-bottom">
           <Tile icon="refresh" tone="#5b45e0" label={t('cpRefresh')} onClick={() => void refresh()} />

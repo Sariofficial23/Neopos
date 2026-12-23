@@ -379,7 +379,9 @@ export function posRoutes(app: FastifyInstance, db: DB) {
 
   app.get('/api/pos/shift', pos, async (req) => {
     const shift = await openShift(db, req.auth.tenantId)
-    return { shift, summary: shift ? await shiftSummary(db, shift) : null }
+    // Выручку и деньги в кассе видит только тот, кто ведёт кассу или смотрит отчёты.
+    const money = ['shift.open_close', 'shift.cash_movement', 'reports.view'].some((p) => can(req, p))
+    return { shift, summary: shift && money ? await shiftSummary(db, shift) : null }
   })
 
   /** Внесение или изъятие наличных из кассы — например, дневной расход на продукты. */

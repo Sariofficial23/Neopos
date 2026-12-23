@@ -870,6 +870,29 @@ async function smokeGuests(js, until, shot) {
   return r
 }
 
+/** Официант без прав видит в меню кассы только «Меню» и «Чеки» и не получает выручку смены. */
+async function smokeWaiter(js, until, shot) {
+  const r = {}
+  const pin = async (code) => {
+    await js(win, "document.querySelector('.cp-bottom .cp-tile:nth-child(2)').click()")
+    await until(win, "!!document.querySelector('.pin-pad')")
+    await js(win, `for (const d of '${code}') [...document.querySelectorAll('.pin-pad button')].find((b) => b.textContent.trim() === d).click()`)
+    await until(win, "!!document.querySelector('header button.ico') && !document.querySelector('.pin-pad')")
+    if (!(await js(win, "!!document.querySelector('.cp-tile')"))) await js(win, "document.querySelector('header button.ico').click()")
+    await until(win, "!!document.querySelector('.cp-tile')")
+  }
+  const tiles = () => js(win, "[...document.querySelectorAll('.cp-tile')].map((b) => b.textContent)")
+  await pin('1111')
+  r.tiles = (await tiles()).join(', ')
+  r.money = await js(win, "fetch('/api/pos/shift', { headers: { Authorization: 'Bearer ' + sessionStorage.getItem('neopos.pos.session') } }).then((x) => x.json()).then((x) => (x.shift ? (x.summary ? 'visible' : 'hidden') : 'no shift'))")
+  await shot(win, 'waiter-menu')
+  await pin('4321')
+  r.owner = (await tiles()).length
+  r.ownerMoney = await js(win, "fetch('/api/pos/shift', { headers: { Authorization: 'Bearer ' + sessionStorage.getItem('neopos.pos.session') } }).then((x) => x.json()).then((x) => (x.shift ? (x.summary ? 'visible' : 'hidden') : 'no shift'))")
+  r.ok = r.tiles === 'Menyu, Cheklar, Yangilash, Chiqish, To‘liq ekran' && r.owner === 14 && r.money === 'hidden' && r.ownerMoney === 'visible'
+  return r
+}
+
 /** USB-принтер от кабеля до чека: появился в «Устройствах», пробная печать, настройка, чек, кабель вынули. */
 async function smokeUsb(js, until, shot) {
   const r = {}
@@ -987,6 +1010,8 @@ async function smokeOffline() {
       `(async () => {
         const post = (p, body) => fetch('/api' + p, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('neopos.token') }, body: JSON.stringify(body) }).then((r) => r.json())
         const hall = await post('/halls', { name: 'Зал' })
+        const roles = await fetch('/api/roles', { headers: { Authorization: 'Bearer ' + localStorage.getItem('neopos.token') } }).then((r) => r.json())
+        await post('/staff', { name: 'Официант Проба', roleId: roles.find((r) => r.name === 'Официант' || r.name === 'Ofitsiant').id, pin: '1111' })
         for (const name of ['1', '2']) await post('/tables', { hallId: hall.id, name })
       })()`,
     )
@@ -1000,6 +1025,7 @@ async function smokeOffline() {
     out.panelLang = await js(panelWin, 'document.querySelector("aside nav").innerText.includes("Меню")')
     out.guests = await smokeGuests(js, until, shot)
     out.usb = await smokeUsb(js, until, shot)
+    out.waiter = await smokeWaiter(js, until, shot)
     // Копия: в папку компьютера и на «флешку»; окно показывает обе.
     const flash = fs.mkdtempSync(path.join(os.tmpdir(), 'neopos-flash-'))
     saveBackup({ extra: flash })
@@ -1032,7 +1058,7 @@ async function smokeOffline() {
     await stopServer()
     fs.rmSync(flash, { recursive: true, force: true })
     out.blocked = (fs.readFileSync(path.join(app.getPath('userData'), 'local-server.log'), 'utf8').match(/^BLOCKED/gm) ?? []).length
-    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.guests.ok && out.usb.ok && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
+    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.guests.ok && out.usb.ok && out.waiter.ok && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
   } catch (err) {
     out.ok = false
     out.error = String(err?.message || err)
