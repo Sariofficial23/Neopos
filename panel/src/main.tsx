@@ -15,6 +15,7 @@ import { SubscriptionPage } from './pages/Subscription'
 import { SuppliesPage } from './pages/Supplies'
 import { TerminalsPage } from './pages/Terminals'
 import { ReceiptsPage } from './pages/Receipts'
+import { ReceiptTemplatePage } from './pages/ReceiptTemplate'
 import { ReportsPage, TodayTiles } from './pages/Reports'
 import { RolesPage } from './pages/Roles'
 import { StaffPage } from './pages/Staff'
@@ -52,6 +53,7 @@ function App() {
         <Route path="roles" element={<RolesPage />} />
         <Route path="supplies" element={<SuppliesPage />} />
         <Route path="terminals" element={<TerminalsPage />} />
+        <Route path="receipt-template" element={<ReceiptTemplatePage />} />
         <Route path="settings" element={<SettingsPage />} />
         {!OFFLINE && <Route path="subscription" element={<SubscriptionPage />} />}
         <Route path="*" element={<Navigate to="/" replace />} />

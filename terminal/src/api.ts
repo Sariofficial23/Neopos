@@ -1,3 +1,5 @@
+import type { ReceiptStyle } from './receipt'
+
 const DEVICE_KEY = 'neopos.device'
 const SESSION_KEY = 'neopos.pos.session'
 
@@ -86,6 +88,8 @@ export type Boot = {
     showTime: boolean
     kitchen: boolean
     receipt: boolean
+    /** Шаблон, шрифт и состав чека; нет — сервер старый, печатаем обычный вид */
+    style?: ReceiptStyle
   }
   departments: { id: string; name: string }[]
   printers: NetPrinter[]
@@ -210,10 +214,7 @@ export type OpenReceipt = {
   openedAt: string
 }
 
-export const money = (n: number) => n.toLocaleString('ru-RU').replace(/,/g, ' ')
-
-/** Количество хранится в тысячных: 1000 → «1», 350 → «0,35». */
-export const qtyText = (q: number) => (q % 1000 === 0 ? String(q / 1000) : (q / 1000).toFixed(3).replace(/0+$/, '').replace('.', ','))
+export { money, qtyText } from './receipt'
 
 /** Сетевой принтер заведения (печать по IP из приложения для Windows). */
 export type NetPrinter = {

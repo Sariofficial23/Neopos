@@ -1,6 +1,6 @@
 // NeoPos Kassa — Windows ilovasi. Kassa sahifasini oynada ochadi va chekni
 // so'ramasdan tanlangan printerga chiqaradi.
-const { app, BrowserWindow, dialog, ipcMain, Menu, shell, utilityProcess } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell, utilityProcess, nativeImage } = require('electron')
 const crypto = require('node:crypto')
 const path = require('node:path')
 const fs = require('node:fs')
@@ -568,24 +568,25 @@ async function printHtml(html, deviceName) {
 
 const IP_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/
 /** 72 мм рабочей ширины в CSS-пикселях (96 dpi): масштабируем чек под точки принтера. */
-const SLIP_CSS_WIDTH = (72 / 25.4) * 96
+const SLIP_CSS_WIDTH = 272 // 72 мм при 96 точках на дюйм
 
 /** Рисует один чек (HTML) картинкой шириной в точки принтера: 576 для 80 мм, 384 для 58 мм. */
 async function renderSlip(html, dots) {
-  const w = new BrowserWindow({
-    show: false,
-    width: dots,
-    height: 6000,
-    useContentSize: true,
-    webPreferences: { offscreen: true, sandbox: true, javascript: false },
-  })
+  const w = new BrowserWindow({ show: false, width: SLIP_CSS_WIDTH, height: 600, webPreferences: { offscreen: true, sandbox: true, javascript: false } })
   try {
     await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
-    w.webContents.setZoomFactor(dots / SLIP_CSS_WIDTH)
-    await new Promise((r) => setTimeout(r, 150))
-    let img = await w.webContents.capturePage()
-    if (img.getSize().width !== dots) img = img.resize({ width: dots, quality: 'best' })
-    return img
+    // Окно Windows не бывает выше экрана, и длинный чек в нём обрезался бы. Поэтому размер листа задаём
+    // самой странице: сначала узнаём высоту чека, потом снимаем его целиком.
+    const page = w.webContents.debugger
+    page.attach('1.3')
+    const size = (height) => page.sendCommand('Emulation.setDeviceMetricsOverride', { width: SLIP_CSS_WIDTH, height, deviceScaleFactor: dots / SLIP_CSS_WIDTH, mobile: false })
+    await page.sendCommand('Emulation.setScrollbarsHidden', { hidden: true })
+    await size(100)
+    const { cssContentSize } = await page.sendCommand('Page.getLayoutMetrics')
+    await size(Math.min(7000, Math.ceil(cssContentSize.height)))
+    const { data } = await page.sendCommand('Page.captureScreenshot', { format: 'png' })
+    const img = nativeImage.createFromBuffer(Buffer.from(data, 'base64'))
+    return img.getSize().width === dots ? img : img.resize({ width: dots, quality: 'best' })
   } finally {
     w.destroy()
   }
@@ -870,6 +871,110 @@ async function smokeGuests(js, until, shot) {
   return r
 }
 
+/** «Шаблон чека»: четыре вида рисуются, выбор сохраняется, а счёт с кассы печатается уже по новому шаблону. */
+async function smokeReceipt(js, until, shot) {
+  const r = {}
+  const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice(8)
+  const jobs = []
+  const pipe = '\\\\.\\pipe\\neopos-usb-' + process.pid
+  const printer = net.createServer((sock) => {
+    const parts = []
+    sock.on('error', () => {})
+    sock.on('data', (d) => parts.push(d))
+    sock.on('close', () => jobs.push(Buffer.concat(parts)))
+  })
+  await new Promise((resolve) => printer.listen(pipe, resolve))
+  await js(
+    panelWin,
+    `(async () => {
+      const call = (method, p, body) => fetch('/api' + p, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), Authorization: 'Bearer ' + localStorage.getItem('neopos.token') }, body: body && JSON.stringify(body) }).then((x) => x.json())
+      const cat = await call('POST', '/categories', { name: { uz: 'Taomlar', ru: 'Блюда' } })
+      for (const [uz, ru, price] of [['Osh', 'Плов', 38000], ['Shashlik', 'Шашлык', 18000]]) await call('POST', '/products', { name: { uz, ru }, categoryId: cat.id, price })
+      const image = await fetch('/panel/brand/icon.png').then((x) => x.blob()).then((b) => new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(b) }))
+      await call('PUT', '/brand/logo', { image })
+      await call('PATCH', '/settings', { ...(await call('GET', '/settings')), address: 'г. Ташкент, ул. Навои, 12', phone: '+998 90 123 45 67', receiptHeader: 'Wi-Fi: kafe2026', receiptFooter: 'Спасибо за визит!' })
+    })()`,
+  )
+  const picked = (sel) => js(panelWin, `document.querySelector('${sel}').getAttribute('aria-checked') === 'true'`)
+  const click = (sel) => js(panelWin, `document.querySelector('${sel}').click()`)
+  await click('aside nav a[href*=receipt-template]')
+  await until(panelWin, "!!document.querySelector('[data-receipt-preview]')")
+  await until(panelWin, "[...document.querySelectorAll('label')].some((l) => l.textContent === 'Логотип' && !l.querySelector('input').disabled)")
+  await js(panelWin, "[...document.querySelectorAll('label')].find((l) => l.textContent === 'Логотип').querySelector('input').click()")
+  r.logo = !!(await until(panelWin, "!!document.querySelector('[data-receipt-preview] img.gr-logo')"))
+  const seen = new Set()
+  for (const [name, font] of [['classic', 'courier'], ['compact', 'consolas'], ['table', 'arial'], ['modern', 'arial']]) {
+    await click(`[data-template=${name}]`)
+    await click(`[data-font=${font}]`)
+    await until(panelWin, `!!document.querySelector('[data-receipt-preview] .gr-${name}.gr-f-${font}')`)
+    const html = await js(panelWin, "'<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:#fff}#print-root{width:72mm;margin:0 auto}' + [...document.querySelectorAll('style')].map((x) => x.textContent).find((x) => x.includes('.gr-venue')) + '</style><div id=print-root>' + document.querySelector('[data-receipt-preview]').innerHTML + '</div>'")
+    const job = await escposJob([html], 80)
+    seen.add(job.toString('base64'))
+    if (shots) fs.writeFileSync(path.join(shots, `receipt-${name}.png`), rasterToPng(job))
+    await shot(panelWin, 'receipt-page-' + name)
+  }
+  r.templates = seen.size === 4
+  const long = Array.from({ length: 60 }, (_, i) => `<div style="height:30px">${i}</div>`).join('') + '<div style="height:20px;background:#000"></div>'
+  const rows = rasterRows(await escposJob([`<!doctype html><style>html,body{margin:0}</style>${long}`], 80))
+  r.longIsWhole = rows.length > 3800 && rows.slice(3820, 3840).every((x) => x.every((b) => b === 0xff))
+  await js(panelWin, "document.querySelector('form').requestSubmit()")
+  await until(panelWin, "document.body.innerText.includes('✓')")
+  await panelWin.loadURL(LOCAL_URL + '/panel/receipt-template')
+  await until(panelWin, "!!document.querySelector('[data-template=modern]')")
+  r.saved = (await picked('[data-template=modern]')) && (await picked('[data-font=arial]'))
+  // Счёт с кассы: стол 1 открыт раньше, добавляем блюда и печатаем.
+  fakeUsb = { path: pipe, name: 'XP-80C' }
+  await win.loadURL(LOCAL_URL)
+  await until(win, "!!document.querySelector('.pin-pad') || !!document.querySelector('button.table')")
+  if (await js(win, "!!document.querySelector('.pin-pad')")) await js(win, "for (const d of '4321') [...document.querySelectorAll('.pin-pad button')].find((b) => b.textContent.trim() === d).click()")
+  await until(win, "document.querySelectorAll('button.table').length === 2")
+  await js(win, "[...document.querySelectorAll('button.table')].find((b) => b.querySelector('b').textContent.trim().endsWith(' 1')).click()")
+  const dish = (name) => `[...document.querySelectorAll('.order-work button')].find((b) => b.textContent.includes('${name}'))`
+  await until(win, `!!${dish('Плов')} || !!${dish('Блюда')}`)
+  if (await js(win, `!${dish('Плов')}`)) await js(win, `${dish('Блюда')}.click()`)
+  await until(win, `!!${dish('Плов')}`)
+  await js(win, `${dish('Плов')}.click()`)
+  await until(win, "!!document.querySelector('.rail-print') && !document.querySelector('.rail-print').disabled")
+  await js(win, "document.querySelector('.rail-print').click()")
+  r.printed = !!(await waitFor(async () => jobs.length > 0, 20_000))
+  if (shots) jobs.forEach((job, i) => fs.writeFileSync(path.join(shots, `receipt-from-pos-${i}.png`), rasterToPng(job)))
+  await shot(win, 'receipt-order')
+  // Чёрная полоса «ИТОГО» есть только в «Современном»: ищем строку точек почти целиком чёрную.
+  r.newLook = jobs.some((job) => rasterRows(job).some((row) => row.filter((b) => b === 0xff).length > 45))
+  fakeUsb = null
+  printer.close()
+  await win.loadURL(LOCAL_URL)
+  await until(win, "!!document.querySelector('.pin-pad') || !!document.querySelector('button.table')")
+  if (await js(win, "!!document.querySelector('.pin-pad')")) await js(win, "for (const d of '4321') [...document.querySelectorAll('.pin-pad button')].find((b) => b.textContent.trim() === d).click()")
+  await until(win, "document.querySelectorAll('button.table').length === 2")
+  await js(win, "document.querySelector('header button.ico').click()")
+  await until(win, "!!document.querySelector('.cp-tile')")
+  r.ok = Object.values(r).every(Boolean)
+  return r
+}
+
+/** Строки растра из задания ESC/POS (для проверки): как принтер, читаем подряд блоки GS v 0. */
+function rasterRows(job) {
+  const rows = []
+  const head = Buffer.from([0x1d, 0x76, 0x30, 0x00])
+  for (let i = job.indexOf(head); i >= 0; i = job.indexOf(head, i)) {
+    const bytes = job[i + 4] | (job[i + 5] << 8)
+    const h = job[i + 6] | (job[i + 7] << 8)
+    for (let y = 0; y < h; y++) rows.push(job.subarray(i + 8 + y * bytes, i + 8 + (y + 1) * bytes))
+    i += 8 + bytes * h
+  }
+  return rows
+}
+function rasterToPng(job) {
+  const rows = rasterRows(job)
+  const width = rows[0].length * 8
+  const px = Buffer.alloc(width * rows.length * 4, 255)
+  rows.forEach((row, y) => {
+    for (let x = 0; x < width; x++) if (row[x >> 3] & (0x80 >> (x & 7))) px.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 3)
+  })
+  return nativeImage.createFromBitmap(px, { width, height: rows.length }).toPNG()
+}
+
 /** Официант без прав видит в меню кассы только «Меню» и «Чеки» и не получает выручку смены. */
 async function smokeWaiter(js, until, shot) {
   const r = {}
@@ -1025,6 +1130,7 @@ async function smokeOffline() {
     out.panelLang = await js(panelWin, 'document.querySelector("aside nav").innerText.includes("Меню")')
     out.guests = await smokeGuests(js, until, shot)
     out.usb = await smokeUsb(js, until, shot)
+    out.receipt = await smokeReceipt(js, until, shot)
     out.waiter = await smokeWaiter(js, until, shot)
     // Копия: в папку компьютера и на «флешку»; окно показывает обе.
     const flash = fs.mkdtempSync(path.join(os.tmpdir(), 'neopos-flash-'))
@@ -1058,7 +1164,7 @@ async function smokeOffline() {
     await stopServer()
     fs.rmSync(flash, { recursive: true, force: true })
     out.blocked = (fs.readFileSync(path.join(app.getPath('userData'), 'local-server.log'), 'utf8').match(/^BLOCKED/gm) ?? []).length
-    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.guests.ok && out.usb.ok && out.waiter.ok && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
+    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.guests.ok && out.usb.ok && out.waiter.ok && out.receipt.ok && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
   } catch (err) {
     out.ok = false
     out.error = String(err?.message || err)

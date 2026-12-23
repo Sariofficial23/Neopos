@@ -1,4 +1,5 @@
-import { money, qtyText, type Boot, type Lang, type NetPrinter, type Receipt, type ReceiptItem, type ShiftSummary } from './api'
+import { API_BASE, money, qtyText, type Boot, type Lang, type NetPrinter, type Receipt, type ReceiptItem, type ShiftSummary } from './api'
+import { DEFAULT_RECEIPT_STYLE, printLogo, RECEIPT_CSS, receiptHtml } from './receipt'
 
 /**
  * Печать через браузер на основной принтер компьютера (термолента 80 мм).
@@ -72,47 +73,33 @@ export function kitchenSlips(r: Receipt, items: ReceiptItem[], boot: Boot, lang:
 
 /** Счёт гостю (предчек) или итоговый чек после оплаты. */
 export function guestReceipt(r: Receipt, boot: Boot, lang: Lang, opts: { final: boolean; change?: number }): string {
-  const live = r.items.filter((i) => !i.voided)
-  const kv = (k: string, v: string, cls = '') => `<div class="row ${cls}"><span>${k}</span><span>${v}</span></div>`
-  return `
-    <section class="slip">
-      <div class="c big">${esc(boot.venue)}</div>
-      ${boot.print.address ? `<div class="c">${esc(boot.print.address)}</div>` : ''}
-      ${boot.print.phone ? `<div class="c">${esc(boot.print.phone)}</div>` : ''}
-      ${boot.print.header ? `<div class="c">${esc(boot.print.header)}</div>` : ''}
-      <hr />
-      ${opts.final ? '' : `<div class="c big">${words.bill[lang]}</div>`}
-      ${kv(`${words.receipt[lang]} №${r.number}`, boot.print.showTime ? time(opts.final && r.closedAt ? r.closedAt : new Date()) : '')}
-      ${kv(esc(place(r, boot, lang)), boot.print.showGuests && guestsKnown(r, boot) ? `${words.guests[lang]}: ${r.guests}` : '')}
-      ${boot.print.showWaiter ? kv(words.waiter[lang], esc(r.waiterName ?? '')) : ''}
-      ${opts.final && r.customer ? kv(words.client[lang], esc(r.customer.name)) : ''}
-      <hr />
-      ${live
-        .map(
-          (i) => `
-        <div class="item">${esc(i.name[lang])}</div>
-        ${kv(`${qtyText(i.qty)} × ${money(i.price)}`, money(i.total))}`,
-        )
-        .join('')}
-      <hr />
-      ${r.discountAmount > 0 || r.serviceAmount > 0 ? kv(words.subtotal[lang], money(r.subtotal)) : ''}
-      ${
-        r.discountAmount > 0
-          ? kv(`${words.discount[lang]}${r.discountKind === 'percent' ? ` ${r.discountValue}%` : ''}`, `−${money(r.discountAmount)}`)
-          : ''
-      }
-      ${r.serviceAmount > 0 ? kv(`${words.service[lang]} ${r.serviceBp / 100}%`, money(r.serviceAmount)) : ''}
-      ${kv(words.total[lang], money(r.total), 'total')}
-      ${
-        opts.final
-          ? `<hr />${r.payments.map((p) => kv(esc(p.name[lang]), money(p.amount + (p.kind === 'cash' ? (opts.change ?? 0) : 0)))).join('')}
-             ${opts.change ? kv(words.change[lang], money(opts.change)) : ''}`
-          : ''
-      }
-      <hr />
-      ${boot.print.footer ? `<div class="c">${esc(boot.print.footer)}</div>` : ''}
-      <div class="c small">${words.notFiscal[lang]}</div>
-    </section>`
+  const p = boot.print
+  return receiptHtml(
+    {
+      venue: boot.venue,
+      address: p.address,
+      phone: p.phone,
+      header: p.header,
+      footer: p.footer,
+      logo,
+      final: opts.final,
+      number: r.number,
+      place: place(r, boot, lang),
+      time: p.showTime ? time(opts.final && r.closedAt ? r.closedAt : new Date()) : null,
+      waiter: p.showWaiter ? (r.waiterName ?? '') : null,
+      guests: p.showGuests && guestsKnown(r, boot) ? r.guests : null,
+      client: opts.final && r.customer ? r.customer.name : null,
+      items: r.items.filter((i) => !i.voided),
+      subtotal: r.subtotal,
+      discount: r.discountAmount > 0 ? { percent: r.discountKind === 'percent' ? r.discountValue : null, amount: r.discountAmount } : null,
+      service: r.serviceAmount > 0 ? { percent: r.serviceBp / 100, amount: r.serviceAmount } : null,
+      total: r.total,
+      payments: r.payments.map((x) => ({ name: x.name, amount: x.amount + (x.kind === 'cash' ? (opts.change ?? 0) : 0) })),
+      change: opts.change ?? 0,
+    },
+    p.style ?? DEFAULT_RECEIPT_STYLE,
+    lang,
+  )
 }
 
 /** Отчёт по текущей смене (X-отчёт): продажи, оплата, движение наличных. Смену не закрывает. */
@@ -230,17 +217,29 @@ export const desktop: Desktop | null = (window as unknown as { neoposDesktop?: D
 
 /** Отдельный документ для печати без окна подтверждения (приложение Windows). */
 export const slipDocument = (slips: string[]) =>
-  `<!doctype html><html><head><meta charset="utf-8"><style>${PAGE_CSS}${SLIP_CSS}</style></head><body><div id="print-root">${slips.join('')}</div></body></html>`
+  `<!doctype html><html><head><meta charset="utf-8"><style>${PAGE_CSS}${SLIP_CSS}${RECEIPT_CSS}</style></head><body><div id="print-root">${slips.join('')}</div></body></html>`
 
 // ───────────── Куда печатать ─────────────
 
 let netPrinters: NetPrinter[] = []
 let printLang: Lang = 'uz'
+/** Логотип заведения, готовый к печати; грузится заранее, чтобы чек не ждал картинку. */
+let logo: string | null = null
+let logoUrl: string | null = null
 
-/** Список сетевых принтеров заведения и язык сообщений. Вызывается при загрузке кассы. */
-export function setPrintContext(printers: NetPrinter[], lang: Lang) {
-  netPrinters = printers
-  printLang = lang
+/** Принтеры заведения, язык сообщений и логотип. Вызывается при загрузке кассы. */
+export function setPrintContext(boot: Boot) {
+  netPrinters = boot.printers ?? []
+  printLang = boot.user.lang
+  const url = boot.print.style?.logo && boot.brand?.logo ? API_BASE + boot.brand.logo : null
+  if (url === logoUrl) return
+  logoUrl = url
+  logo = null
+  if (url)
+    void printLogo(url).then((v) => {
+      // Не загрузился — попробуем при следующем обновлении данных кассы.
+      if (logoUrl === url) v ? (logo = v) : (logoUrl = null)
+    })
 }
 
 const PRINT_ERRORS: Record<string, { uz: string; ru: string }> = {
@@ -354,6 +353,7 @@ function ensureBrowserStyles() {
   #root, .toast, .veil { display: none !important; }
   #print-root { display: block; }
   ${SLIP_CSS}
+  ${RECEIPT_CSS}
 }`
   document.head.append(st)
 }

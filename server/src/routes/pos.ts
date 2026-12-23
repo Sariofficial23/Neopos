@@ -46,6 +46,24 @@ const {
   cashMovements,
 } = schema
 
+/** Вид чека гостю: шаблон, шрифт и что в нём печатать (раздел «Шаблон чека»). Значения по умолчанию — прежний вид. */
+export const receiptStyle = z.object({
+  template: z.enum(['classic', 'modern', 'compact', 'table']).default('classic'),
+  font: z.enum(['courier', 'consolas', 'arial', 'verdana', 'georgia']).default('courier'),
+  size: z.enum(['small', 'normal', 'large']).default('normal'),
+  logo: z.boolean().default(false),
+  venue: z.boolean().default(true),
+  address: z.boolean().default(true),
+  phone: z.boolean().default(true),
+  table: z.boolean().default(true),
+  client: z.boolean().default(true),
+  price: z.boolean().default(true),
+})
+export const receiptStyleOf = (settings: unknown) => {
+  const saved = receiptStyle.safeParse((settings as Record<string, unknown> | null)?.receiptStyle ?? {})
+  return saved.success ? saved.data : receiptStyle.parse({})
+}
+
 /** Настройки печати заведения с значениями по умолчанию. Хранятся в tenants.settings. */
 export function printSettings(settings: Record<string, unknown>) {
   const str = (k: string) => (typeof settings[k] === 'string' ? (settings[k] as string) : '')
@@ -63,6 +81,7 @@ export function printSettings(settings: Record<string, unknown>) {
     kitchen: flag('printKitchen'),
     /** Печатать чек гостю при закрытии */
     receipt: flag('printReceipt'),
+    style: receiptStyleOf(settings),
   }
 }
 

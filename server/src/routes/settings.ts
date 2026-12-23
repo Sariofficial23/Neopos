@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { HttpError, makeAuthGuards } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
-import { printSettings } from './pos.js'
+import { printSettings, receiptStyle } from './pos.js'
 
 const body = z.object({
   name: z.string().trim().min(2).max(80),
@@ -24,6 +24,8 @@ const body = z.object({
   autoLogoutMinutes: z.number().int().min(0).max(240).optional(),
   /** Спрашивать количество гостей, когда открывают стол. Не прислано — не меняется. */
   askGuests: z.boolean().optional(),
+  /** Вид чека гостю. Не прислано — не меняется. */
+  receiptStyle: receiptStyle.optional(),
 })
 
 /** Час начала рабочего дня заведения: по умолчанию 06:00, как было в отчёте кассы. */
@@ -65,6 +67,7 @@ export function settingsRoutes(app: FastifyInstance, db: DB) {
       receiptShowTime: p.showTime,
       printKitchen: p.kitchen,
       printReceipt: p.receipt,
+      receiptStyle: p.style,
       tableRedMinutes: Number((t.settings as Record<string, unknown>).tableRedMinutes ?? 0) || 0,
       dayStartHour: dayStartOf(t.settings),
       autoLogoutMinutes: autoLogoutOf(t.settings),

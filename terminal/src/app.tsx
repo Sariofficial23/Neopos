@@ -126,7 +126,7 @@ export function App() {
 
   // Печать знает, какие сетевые принтеры у заведения и на каком языке писать ошибки.
   useEffect(() => {
-    if (boot) setPrintContext(boot.printers ?? [], boot.user.lang)
+    if (boot) setPrintContext(boot)
   }, [boot])
 
   useEffect(() => {
