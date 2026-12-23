@@ -15,7 +15,7 @@ import { schema, type DB } from '../db/index.js'
 import { brandImages } from './brand.js'
 import { addCustomerOperation, cancelReceiptDebt, customerOf } from './customers.js'
 import { adjustStockForReceipt } from './supplies.js'
-import { autoLogoutOf, dayStartOf } from './settings.js'
+import { askGuestsOf, autoLogoutOf, dayStartOf } from './settings.js'
 import { numberBase } from './sync.js'
 import { listPrinters } from './finance.js'
 
@@ -293,6 +293,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       tableRedMinutes: Number((tenant.settings as Record<string, unknown>).tableRedMinutes ?? 0) || 0,
       dayStartHour: dayStartOf(tenant.settings),
       autoLogoutMinutes: autoLogoutOf(tenant.settings),
+      askGuests: askGuestsOf(tenant.settings),
       departments: deps,
       user: req.auth,
       shift: await openShift(db, tenantId),

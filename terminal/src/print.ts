@@ -32,6 +32,9 @@ const time = (iso: string | Date) =>
   // Время заведения (Ташкент), а не часового пояса, выставленного на компьютере кассы.
   new Date(iso).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
+/** Гостей не спрашивали — в чеке всегда 1, печатать это незачем. Число, указанное вручную, печатаем. */
+const guestsKnown = (r: Receipt, boot: Boot) => !!boot.askGuests || r.guests > 1
+
 function place(r: Receipt, boot: Boot, lang: Lang) {
   if (r.tableName) return `${words.table[lang]} ${r.tableName}`
   return boot.saleTypes.find((s) => s.id === r.saleTypeId)?.name[lang] ?? words.noTable[lang]
@@ -53,7 +56,7 @@ export function kitchenSlips(r: Receipt, items: ReceiptItem[], boot: Boot, lang:
         <div class="c huge">${esc(place(r, boot, lang))}</div>
         <div class="row"><span>${words.receipt[lang]} №${r.number}</span><span>${time(new Date())}</span></div>
         <div class="row"><span>${words.waiter[lang]}</span><span>${esc(r.waiterName ?? '')}</span></div>
-        <div class="row"><span>${words.guests[lang]}</span><span>${r.guests}</span></div>
+        ${guestsKnown(r, boot) ? `<div class="row"><span>${words.guests[lang]}</span><span>${r.guests}</span></div>` : ''}
         <hr />
         ${list
           .map(
@@ -80,7 +83,7 @@ export function guestReceipt(r: Receipt, boot: Boot, lang: Lang, opts: { final: 
       <hr />
       ${opts.final ? '' : `<div class="c big">${words.bill[lang]}</div>`}
       ${kv(`${words.receipt[lang]} №${r.number}`, boot.print.showTime ? time(opts.final && r.closedAt ? r.closedAt : new Date()) : '')}
-      ${kv(esc(place(r, boot, lang)), boot.print.showGuests ? `${words.guests[lang]}: ${r.guests}` : '')}
+      ${kv(esc(place(r, boot, lang)), boot.print.showGuests && guestsKnown(r, boot) ? `${words.guests[lang]}: ${r.guests}` : '')}
       ${boot.print.showWaiter ? kv(words.waiter[lang], esc(r.waiterName ?? '')) : ''}
       ${opts.final && r.customer ? kv(words.client[lang], esc(r.customer.name)) : ''}
       <hr />
@@ -182,6 +185,13 @@ export type SyncState = { mode: 'local' | 'cloud'; online: boolean; lastSyncAt: 
 export type NetState = { mode: 'cloud' | 'main' | 'lan'; host: string | null; port: number; addresses: string[]; running: boolean; sync: SyncState | null }
 /** Копии базы офлайн-версии: папка на этом компьютере и, если выбрана, вторая (флешка) */
 export type BackupState = { folders: { dir: string; extra: boolean; lastOk: number | null; error: string | null }[] }
+
+/** Принтер, который виден на USB-кабеле. mode «driver» — офисный принтер без установленного драйвера. */
+export type UsbDevice = { id: string; name: string; windowsName: string | null; mode: 'raw' | 'windows' | 'driver' }
+/** Настройка USB-принтера: хранится на этом компьютере, потому что кабель воткнут в него. */
+export type UsbPrinter = { id: string; device: string; name: string; width: number; departmentIds: string[]; receipts: boolean; active: boolean }
+/** devices — подключены, но ещё не настроены; у настроенных deviceId = null, если кабель вынут или принтер выключен */
+export type UsbState = { devices: UsbDevice[]; printers: (UsbPrinter & { deviceId: string | null })[] }
 type NetResult = { ok: boolean; error?: string }
 
 /** Мост к приложению NeoPos Kassa для Windows — есть только внутри приложения. */
@@ -206,6 +216,12 @@ type Desktop = {
   print: (html: string) => Promise<{ ok: boolean; error?: string }>
   /** Есть с версии приложения 0.1.4: печать на сетевой принтер по IP и поиск принтеров */
   printNet?: (job: { ip: string; port: number; width: number; slips: string[] }) => Promise<{ ok: boolean; error?: string }>
+  /** Есть с версии с печатью по USB: принтеры, подключённые кабелем к этому компьютеру */
+  usbState?: () => Promise<UsbState>
+  usbPrinters?: () => Promise<UsbPrinter[]>
+  usbSave?: (p: Omit<UsbPrinter, 'id'> & { id?: string }) => Promise<{ ok: boolean; id?: string; error?: string }>
+  usbRemove?: (id: string) => Promise<{ ok: boolean }>
+  usbPrint?: (job: { device: string; width: number; slips: string[] }) => Promise<{ ok: boolean; error?: string }>
   scanPrinters?: () => Promise<{ ip: string; network: string }[]>
   /** Есть с версии приложения 0.1.3: проверить и установить новую версию программы */
   checkUpdate?: () => Promise<{ status: 'latest' | 'installing' | 'dev' | 'error'; version?: string; error?: string }>
@@ -230,28 +246,50 @@ export function setPrintContext(printers: NetPrinter[], lang: Lang) {
 const PRINT_ERRORS: Record<string, { uz: string; ru: string }> = {
   printer_timeout: { uz: 'printer javob bermadi', ru: 'принтер не ответил' },
   printer_refused: { uz: 'printer ulanishni rad etdi', ru: 'принтер отклонил подключение' },
+  printer_unplugged: { uz: 'printer ulanmagan: USB kabel va printer yoqilganini tekshiring', ru: 'принтер не подключён: проверьте USB-кабель и включён ли принтер' },
+  printer_stalled: { uz: 'printer javob bermadi: qog‘oz va qopqoqni tekshiring', ru: 'принтер не принимает печать: проверьте бумагу и крышку' },
+  printer_no_paper: { uz: 'printerda qog‘oz tugagan', ru: 'в принтере кончилась бумага' },
+  printer_busy: { uz: 'printer band: boshqa dastur ishlatyapti', ru: 'принтер занят другой программой' },
+  printer_queue: { uz: 'Windows chop etish navbati xato berdi', ru: 'очередь печати Windows вернула ошибку' },
+  printer_driver: { uz: 'bu ofis printeri: avval Windows drayverini o‘rnating', ru: 'это офисный принтер: сначала установите его драйвер в Windows' },
   printer_unreachable: { uz: 'printer tarmoqda topilmadi', ru: 'принтер не найден в сети' },
 }
 const errorText = (code?: string) => (code && PRINT_ERRORS[code]?.[printLang]) || code || 'error'
 
+/** Принтер, на который касса печатает сама: по сети или по USB-кабелю. */
+type Target = { id: string; label: string; departmentIds: string[]; receipts: boolean; send: (docs: string[]) => Promise<{ ok: boolean; error?: string }> }
+const netTarget = (p: NetPrinter): Target => ({
+  ...p,
+  label: `${p.name} (${p.ip})`,
+  send: (slips) => desktop!.printNet!({ ip: p.ip, port: p.port, width: p.width, slips }),
+})
+const usbTarget = (p: UsbPrinter): Target => ({
+  ...p,
+  label: `${p.name} (USB)`,
+  send: (slips) => desktop!.usbPrint!({ device: p.device, width: p.width, slips }),
+})
+
 /**
  * Отправляет подготовленные бегунки на печать.
  *
- * В приложении для Windows с настроенными сетевыми принтерами каждый бегунок кухни уходит
+ * В приложении для Windows с настроенными принтерами (по сети и по USB) каждый бегунок кухни уходит
  * на принтеры своего отдела, а счета, чеки гостю и отчёты — на принтер «чеки гостям».
- * Отдел без своего принтера печатается на принтере чеков. Всё, для чего сетевого принтера нет,
+ * Отдел без своего принтера печатается на принтере чеков. Всё, для чего принтера нет,
  * печатается как раньше: на принтер Windows без окна или через окно печати браузера.
  * Возвращает текст ошибки, если что-то не напечаталось, иначе null.
  */
 export async function printSlips(slips: string[]): Promise<string | null> {
   if (!slips.length) return null
-  const live = netPrinters.filter((p) => p.active)
+  const live: Target[] = [
+    ...(desktop?.printNet ? netPrinters.filter((p) => p.active).map(netTarget) : []),
+    ...((await desktop?.usbPrinters?.()) ?? []).filter((p) => p.active).map(usbTarget),
+  ]
   const errors: string[] = []
   let local = slips
 
-  if (desktop?.printNet && live.length) {
+  if (live.length) {
     local = []
-    const byPrinter = new Map<string, { printer: NetPrinter; docs: string[] }>()
+    const byPrinter = new Map<string, { printer: Target; docs: string[] }>()
     for (const html of slips) {
       const dep = /data-dep="([^"]*)"/.exec(html)?.[1]
       let targets = dep ? live.filter((p) => p.departmentIds.includes(dep)) : []
@@ -269,8 +307,8 @@ export async function printSlips(slips: string[]): Promise<string | null> {
     // Разные принтеры печатают одновременно: кухня и бар получают бегунки сразу.
     const results = await Promise.all(
       [...byPrinter.values()].map(async ({ printer, docs }) => {
-        const res = await desktop!.printNet!({ ip: printer.ip, port: printer.port, width: printer.width, slips: docs })
-        return res.ok ? null : `${printer.name} (${printer.ip}) — ${errorText(res.error)}`
+        const res = await printer.send(docs)
+        return res.ok ? null : `${printer.label} — ${errorText(res.error)}`
       }),
     )
     for (const r of results) if (r) errors.push(r)
@@ -285,12 +323,21 @@ export async function printSlips(slips: string[]): Promise<string | null> {
   return errors.length ? errors.join('; ') : null
 }
 
+const testSlip = (venue: string, name: string, where: string) =>
+  slipDocument([
+    `<section class="slip"><div class="c big">${esc(venue)}</div><hr /><div class="c huge">${esc(name)}</div><div class="c">${esc(where)}</div><div class="c">Test · Тест · ${new Date().toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent' })}</div></section>`,
+  ])
+
+/** Пробный чек по USB-кабелю. */
+export async function testUsbPrinter(p: { device: string; name: string; width: number }, venue: string): Promise<string | null> {
+  const res = await desktop!.usbPrint!({ device: p.device, width: p.width, slips: [testSlip(venue, p.name, 'USB')] })
+  return res.ok ? null : errorText(res.error)
+}
+
 /** Пробный чек на конкретный сетевой принтер. */
 export async function testNetPrinter(printer: NetPrinter, venue: string): Promise<string | null> {
   if (!desktop?.printNet) return 'no_desktop'
-  const now = new Date().toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent' })
-  const html = `<section class="slip"><div class="c big">${esc(venue)}</div><hr /><div class="c huge">${esc(printer.name)}</div><div class="c">${esc(printer.ip)}:${printer.port}</div><div class="c">Test · Тест · ${now}</div></section>`
-  const res = await desktop.printNet({ ip: printer.ip, port: printer.port, width: printer.width, slips: [slipDocument([html])] })
+  const res = await desktop.printNet({ ip: printer.ip, port: printer.port, width: printer.width, slips: [testSlip(venue, printer.name, `${printer.ip}:${printer.port}`)] })
   return res.ok ? null : errorText(res.error)
 }
 

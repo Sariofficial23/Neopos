@@ -1,13 +1,15 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, type NetPrinter } from './api'
 import { useApp } from './app'
 import { Dialog, PrinterSetting } from './Dialogs'
 import { DOWNLOAD_URL } from './download'
-import { desktop, testNetPrinter } from './print'
+import { desktop, testNetPrinter, testUsbPrinter, type UsbDevice, type UsbState } from './print'
 
 type Device = { id: string; name: string; active: boolean; lastSeenAt: string | null; current: boolean }
 type PrinterDraft = {
   id?: string
+  /** Есть только у USB-принтера: какое устройство на кабеле */
+  device?: string
   name: string
   ip: string
   port: string
@@ -19,7 +21,7 @@ type PrinterDraft = {
 
 const IP_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/
 
-/** «Устройства», как в Clopos: вкладки «Принтеры» (сетевые, по IP, с отделами) и «Кассы». */
+/** «Устройства», как в Clopos: вкладки «Принтеры» (по USB-кабелю и сетевые по IP, с отделами) и «Кассы». */
 export function DevicesDialog({ onClose }: { onClose: () => void }) {
   const { t, can } = useApp()
   const [tab, setTab] = useState<'printers' | 'kassas'>('printers')
@@ -44,6 +46,7 @@ export function DevicesDialog({ onClose }: { onClose: () => void }) {
               canEdit={can('settings.edit')}
               onAdd={() => setDraft({ name: '', ip: '', port: '9100', width: 80, departmentIds: [], receipts: false, active: true })}
               onEdit={(p) => setDraft({ ...p, port: String(p.port), width: p.width === 58 ? 58 : 80 })}
+              onUsb={(d) => setDraft({ ip: '', port: '', width: 80, departmentIds: [], receipts: false, active: true, ...d })}
             />
           ) : (
             <KassasTab />
@@ -54,11 +57,118 @@ export function DevicesDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
-function PrintersTab({ canEdit, onAdd, onEdit }: { canEdit: boolean; onAdd: () => void; onEdit: (p: NetPrinter) => void }) {
+type UsbDraft = Partial<PrinterDraft> & { device: string; name: string }
+
+/** Принтеры на USB-кабеле этого компьютера. Список обновляется сам: воткнули кабель — принтер появился. */
+function UsbPrinters({ canEdit, state, reload, onUsb }: { canEdit: boolean; state: UsbState; reload: () => void; onUsb: (d: UsbDraft) => void }) {
+  const { t, boot, toast } = useApp()
+  const [testing, setTesting] = useState<string | null>(null)
+  const depName = (id: string) => boot.departments.find((d) => d.id === id)?.name ?? '?'
+
+  async function test(p: { device: string; name: string; width: number }) {
+    setTesting(p.device)
+    const err = await testUsbPrinter(p, boot.venue)
+    setTesting(null)
+    toast(err ? `${p.name}: ${t('printFailed')} — ${err}` : `${p.name}: ${t('printerOk')}`)
+    reload()
+  }
+  // Первый принтер обычно стоит у кассы: сразу предлагаем печатать на нём чеки гостям.
+  const setUp = (d: UsbDevice) => onUsb({ device: d.id, name: d.name.slice(0, 60), receipts: !state.printers.some((p) => p.receipts) && !boot.printers.some((p) => p.receipts) })
+
+  if (!state.printers.length && !state.devices.length) return <div className="muted">{t('usbNone')}</div>
+  return (
+    <div className="list" style={{ maxHeight: '44vh' }}>
+      {state.printers.map((p) => (
+        <div key={p.id} className={`printer-row ${p.active ? '' : 'off'}`}>
+          <div className="printer-ico" aria-hidden="true">
+            🖨️
+          </div>
+          <div className="printer-info">
+            <b>{p.name}</b>
+            <small>
+              <span className={`usb-dot ${p.deviceId ? 'on' : ''}`} />
+              {t(p.deviceId ? 'usbConnected' : 'usbLost')} · USB · {p.width} {t('mm')}
+            </small>
+            <span className="chips">
+              {p.receipts && <span className="chip strong">{t('guestChecks')}</span>}
+              {p.departmentIds.map((d) => (
+                <span key={d} className="chip">
+                  {depName(d)}
+                </span>
+              ))}
+              {!p.receipts && p.departmentIds.length === 0 && <span className="chip warn">{t('nothingAssigned')}</span>}
+            </span>
+          </div>
+          <div className="printer-actions">
+            <button type="button" className="btn plain" disabled={testing !== null} onClick={() => void test(p)}>
+              {t('test')}
+            </button>
+            {canEdit && (
+              <button type="button" className="btn plain" aria-label={t('edit')} onClick={() => onUsb({ ...p, width: p.width === 58 ? 58 : 80 })}>
+                ✎
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+      {state.devices.map((d) => (
+        <div key={d.id} className="printer-row">
+          <div className="printer-ico" aria-hidden="true">
+            🖨️
+          </div>
+          <div className="printer-info">
+            <b>{d.name}</b>
+            <small>
+              <span className="usb-dot on" />
+              {t('usbConnected')} · USB
+            </small>
+            <span className="chips">
+              <span className="chip warn">{t(d.mode === 'driver' ? 'usbNeedDriver' : 'usbNew')}</span>
+            </span>
+          </div>
+          {d.mode !== 'driver' && (
+            <div className="printer-actions">
+              {/* Ширина ленты ещё не выбрана: 58 мм помещается на любую */}
+              <button type="button" className="btn plain" disabled={testing !== null} onClick={() => void test({ device: d.id, name: d.name, width: 58 })}>
+                {t('test')}
+              </button>
+              {canEdit && (
+                <button type="button" className="btn send" onClick={() => setUp(d)}>
+                  {t('usbSetUp')}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function PrintersTab({ canEdit, onAdd, onEdit, onUsb }: { canEdit: boolean; onAdd: () => void; onEdit: (p: NetPrinter) => void; onUsb: (d: UsbDraft) => void }) {
   const { t, boot, toast } = useApp()
   const [testing, setTesting] = useState<string | null>(null)
   const depName = (id: string) => boot.departments.find((d) => d.id === id)?.name ?? '?'
   const network = !!desktop?.printNet
+  const [usb, setUsb] = useState<UsbState | null>(null)
+  const reload = useCallback(() => void desktop?.usbState?.().then(setUsb), [])
+  useEffect(() => {
+    if (!desktop?.usbState) return
+    let stop = false
+    let timer = 0
+    // Следующий опрос — только после ответа на предыдущий.
+    const tick = async () => {
+      const next = await desktop!.usbState!().catch(() => null)
+      if (stop) return
+      if (next) setUsb(next)
+      timer = window.setTimeout(() => void tick(), 3000)
+    }
+    void tick()
+    return () => {
+      stop = true
+      window.clearTimeout(timer)
+    }
+  }, [])
 
   async function test(p: NetPrinter) {
     setTesting(p.id)
@@ -69,6 +179,13 @@ function PrintersTab({ canEdit, onAdd, onEdit }: { canEdit: boolean; onAdd: () =
 
   return (
     <div style={{ display: 'grid', gap: 10 }}>
+      {desktop?.usbState && (
+        <>
+          <h3 className="lan-h">{t('usbTitle')}</h3>
+          {usb ? <UsbPrinters canEdit={canEdit} state={usb} reload={reload} onUsb={onUsb} /> : <div className="muted">{t('loading')}</div>}
+          <h3 className="lan-h">{t('netTitle')}</h3>
+        </>
+      )}
       {!network && (
         <div className="note-box">
           {desktop ? t('restartToUpdate') : t('netPrintNeedsApp')}{' '}
@@ -80,7 +197,7 @@ function PrintersTab({ canEdit, onAdd, onEdit }: { canEdit: boolean; onAdd: () =
         </div>
       )}
       {boot.printers.length === 0 ? (
-        <div className="muted">{t('noPrinters')}</div>
+        <div className="muted">{t(usb?.printers.length ? 'noNetPrinters' : 'noPrinters')}</div>
       ) : (
         <div className="list" style={{ maxHeight: '44vh' }}>
           {boot.printers.map((p) => (
@@ -140,7 +257,15 @@ function PrinterForm({ draft, setDraft, onDone }: { draft: PrinterDraft; setDraf
   const [found, setFound] = useState<{ ip: string }[] | null>(null)
   const [scanning, setScanning] = useState(false)
   const up = (patch: Partial<PrinterDraft>) => setDraft({ ...draft, ...patch })
-  const ipOk = IP_RE.test(draft.ip.trim())
+  const ipOk = !!draft.device || IP_RE.test(draft.ip.trim())
+
+  async function test() {
+    setBusy(true)
+    const name = draft.name.trim() || 'USB'
+    const err = await testUsbPrinter({ device: draft.device!, name, width: draft.width }, boot.venue)
+    setBusy(false)
+    toast(err ? `${name}: ${t('printFailed')} — ${err}` : `${name}: ${t('printerOk')}`)
+  }
 
   async function scan() {
     if (!desktop?.scanPrinters) return
@@ -156,6 +281,13 @@ function PrinterForm({ draft, setDraft, onDone }: { draft: PrinterDraft; setDraf
     e.preventDefault()
     setBusy(true)
     try {
+      if (draft.device) {
+        const { id, device, name, width, departmentIds, receipts, active } = draft
+        const res = await desktop!.usbSave!({ id, device, name: name.trim(), width, departmentIds, receipts, active })
+        if (!res.ok) throw new Error(res.error)
+        toast(t('saved'))
+        return onDone()
+      }
       const body = {
         name: draft.name.trim(),
         ip: draft.ip.trim(),
@@ -181,8 +313,11 @@ function PrinterForm({ draft, setDraft, onDone }: { draft: PrinterDraft; setDraf
     if (!draft.id || !window.confirm(`${draft.name}: ${t('confirmDeletePrinter')}`)) return
     setBusy(true)
     try {
-      await api(`/pos/printers/${draft.id}`, { method: 'DELETE' })
-      await reloadBoot()
+      if (draft.device) await desktop!.usbRemove!(draft.id)
+      else {
+        await api(`/pos/printers/${draft.id}`, { method: 'DELETE' })
+        await reloadBoot()
+      }
       onDone()
     } catch (err) {
       fail(err)
@@ -208,41 +343,47 @@ function PrinterForm({ draft, setDraft, onDone }: { draft: PrinterDraft; setDraf
           onChange={(e) => up({ name: e.target.value })}
         />
       </label>
-      <div className="row">
-        <label className="field" style={{ flex: 3 }}>
-          <span>{t('ipAddress')}</span>
-          <input
-            className="input num"
-            required
-            inputMode="decimal"
-            placeholder="192.168.1.100"
-            value={draft.ip}
-            onChange={(e) => up({ ip: e.target.value.replace(/[^\d.]/g, '').slice(0, 15) })}
-          />
-        </label>
-        <label className="field" style={{ flex: 1 }}>
-          <span>{t('port')}</span>
-          <input className="input num" inputMode="numeric" value={draft.port} onChange={(e) => up({ port: e.target.value.replace(/\D/g, '').slice(0, 5) })} />
-        </label>
-      </div>
-      {desktop?.scanPrinters && (
-        <div style={{ display: 'grid', gap: 6 }}>
-          <button type="button" className="btn plain wide" disabled={scanning} onClick={() => void scan()}>
-            {scanning ? t('scanning') : `🔎 ${t('findPrinters')}`}
-          </button>
-          {found &&
-            (found.length === 0 ? (
-              <div className="muted">{t('noneFound')}</div>
-            ) : (
-              <div className="quick">
-                {found.map((f) => (
-                  <button type="button" key={f.ip} className={draft.ip === f.ip ? 'on' : ''} onClick={() => up({ ip: f.ip })}>
-                    {f.ip}
-                  </button>
+      {draft.device ? (
+        <div className="muted">{t('usbOnlyHere')}</div>
+      ) : (
+        <>
+          <div className="row">
+            <label className="field" style={{ flex: 3 }}>
+              <span>{t('ipAddress')}</span>
+              <input
+                className="input num"
+                required
+                inputMode="decimal"
+                placeholder="192.168.1.100"
+                value={draft.ip}
+                onChange={(e) => up({ ip: e.target.value.replace(/[^\d.]/g, '').slice(0, 15) })}
+              />
+            </label>
+            <label className="field" style={{ flex: 1 }}>
+              <span>{t('port')}</span>
+              <input className="input num" inputMode="numeric" value={draft.port} onChange={(e) => up({ port: e.target.value.replace(/\D/g, '').slice(0, 5) })} />
+            </label>
+          </div>
+          {desktop?.scanPrinters && (
+            <div style={{ display: 'grid', gap: 6 }}>
+              <button type="button" className="btn plain wide" disabled={scanning} onClick={() => void scan()}>
+                {scanning ? t('scanning') : `🔎 ${t('findPrinters')}`}
+              </button>
+              {found &&
+                (found.length === 0 ? (
+                  <div className="muted">{t('noneFound')}</div>
+                ) : (
+                  <div className="quick">
+                    {found.map((f) => (
+                      <button type="button" key={f.ip} className={draft.ip === f.ip ? 'on' : ''} onClick={() => up({ ip: f.ip })}>
+                        {f.ip}
+                      </button>
+                    ))}
+                  </div>
                 ))}
-              </div>
-            ))}
-        </div>
+            </div>
+          )}
+        </>
       )}
       <div className="field">
         <span>{t('paperWidth')}</span>
@@ -265,18 +406,23 @@ function PrinterForm({ draft, setDraft, onDone }: { draft: PrinterDraft; setDraf
           ))}
         </div>
       </div>
-      <label className="check-row">
-        <input type="checkbox" checked={draft.receipts} onChange={(e) => up({ receipts: e.target.checked })} />
+      <label className="switch-row">
         <span>{t('printsGuestChecks')}</span>
+        <input type="checkbox" role="switch" className="switch" checked={draft.receipts} onChange={(e) => up({ receipts: e.target.checked })} />
       </label>
-      <label className="check-row">
-        <input type="checkbox" checked={draft.active} onChange={(e) => up({ active: e.target.checked })} />
+      <label className="switch-row">
         <span>{t('printerActive')}</span>
+        <input type="checkbox" role="switch" className="switch" checked={draft.active} onChange={(e) => up({ active: e.target.checked })} />
       </label>
       <div className="row">
         {draft.id && (
           <button type="button" className="btn plain" style={{ color: 'var(--danger)' }} disabled={busy} onClick={() => void remove()}>
             {t('remove')}
+          </button>
+        )}
+        {draft.device && (
+          <button type="button" className="btn plain" disabled={busy} onClick={() => void test()}>
+            {t('printerTest')}
           </button>
         )}
         <button className="btn send" disabled={busy || !ipOk || !draft.name.trim()}>

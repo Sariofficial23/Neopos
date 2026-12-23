@@ -19,6 +19,8 @@
     "files": [
       "main.js",
       "preload.js",
+      "usb-print.js",
+      "native/usbprint.exe",
       "offline.html",
       "build/icon.png",
       "build/neopos.webp",

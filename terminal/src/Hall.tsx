@@ -128,8 +128,8 @@ export function Hall({ onOpen, onMenu, hallId, setHallId }: { hallId: string; se
                   className={`table ${tb.shape === 'round' && planned ? 'round' : ''} ${r ? `busy ${late ? 'late' : mine ? 'mine' : ''} ${r.billPrinted ? 'bill' : ''}` : foreign ? 'other' : ''}`}
                   // Зал с планом из панели: стол стоит в своих клетках сетки.
                   style={planned ? { gridColumn: `${(tb.x ?? 0) + 1} / span ${tb.w ?? 2}`, gridRow: `${(tb.y ?? 0) + 1} / span ${tb.h ?? 2}` } : undefined}
-                  // Свободный стол сначала спрашивает число гостей, занятый открывается сразу.
-                  onClick={() => (many > 1 ? setPick(tb.id) : r || foreign ? void start({ tableId: tb.id }) : setGuestsFor({ id: tb.id, name: tb.name }))}
+                  // Свободный стол спрашивает число гостей, если это включено в настройках; занятый открывается сразу.
+                  onClick={() => (many > 1 ? setPick(tb.id) : r || foreign || !boot.askGuests ? void start({ tableId: tb.id }) : setGuestsFor({ id: tb.id, name: tb.name }))}
                 >
                   <b>
                     {t('table')} {tb.name}

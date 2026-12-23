@@ -95,6 +95,8 @@ export type Boot = {
   /** Час начала рабочего дня и автовыход при бездействии (минуты, 0 — никогда) */
   dayStartHour?: number
   autoLogoutMinutes?: number
+  /** Спрашивать количество гостей при открытии стола; выключено — стол открывается сразу */
+  askGuests?: boolean
   user: { userId: string; name: string; lang: Lang; role: { name: string; permissions: string[] } }
   shift: Shift | null
   categories: { id: string; name: L10n; color: string | null; image?: string | null }[]

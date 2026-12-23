@@ -22,6 +22,7 @@ type Settings = {
   tableRedMinutes: number
   dayStartHour: number
   autoLogoutMinutes: number
+  askGuests: boolean
 }
 
 export function SettingsPage() {
@@ -132,6 +133,7 @@ export function SettingsPage() {
 
             <section className="card space-y-4 p-5">
               <h2 className="font-semibold">{t('setTerminal')}</h2>
+              <Toggle label={t('askGuests')} checked={form.askGuests} onChange={(v) => up('askGuests', v)} />
               <Field label={t('tableRedMinutes')} hint={t('tableRedHint')}>
                 <input
                   className="input max-w-40"
@@ -171,7 +173,7 @@ export function SettingsPage() {
               {form.receiptHeader && <div className="text-center">{form.receiptHeader}</div>}
               {rule}
               {row(`${ru ? 'Чек' : 'Chek'} №128`, form.receiptShowTime ? '21.11.2026, 19:40' : '')}
-              {row(`${ru ? 'Стол' : 'Stol'} 5`, form.receiptShowGuests ? `${ru ? 'Гостей' : 'Mehmonlar'}: 2` : '')}
+              {row(`${ru ? 'Стол' : 'Stol'} 5`, form.receiptShowGuests && form.askGuests ? `${ru ? 'Гостей' : 'Mehmonlar'}: 2` : '')}
               {form.receiptShowWaiter && row(ru ? 'Официант' : 'Ofitsiant', 'Aziz')}
               {rule}
               <div className="font-bold">Osh (to‘y oshi)</div>

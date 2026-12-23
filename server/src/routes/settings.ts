@@ -22,6 +22,8 @@ const body = z.object({
   dayStartHour: z.number().int().min(0).max(12).optional(),
   /** Через сколько минут бездействия касса выходит на экран ПИН-кода; 0 — никогда. Не прислано — не меняется. */
   autoLogoutMinutes: z.number().int().min(0).max(240).optional(),
+  /** Спрашивать количество гостей, когда открывают стол. Не прислано — не меняется. */
+  askGuests: z.boolean().optional(),
 })
 
 /** Час начала рабочего дня заведения: по умолчанию 06:00, как было в отчёте кассы. */
@@ -34,6 +36,9 @@ export const autoLogoutOf = (settings: unknown) => {
   const v = Number((settings as Record<string, unknown> | null)?.autoLogoutMinutes ?? 5)
   return Number.isInteger(v) && v >= 0 && v <= 240 ? v : 5
 }
+
+/** Вопрос о гостях при открытии стола: по умолчанию выключен. */
+export const askGuestsOf = (settings: unknown) => (settings as Record<string, unknown> | null)?.askGuests === true
 
 const reasonName = z
   .object({ uz: z.string().trim().max(80).default(''), ru: z.string().trim().max(80).default('') })
@@ -63,6 +68,7 @@ export function settingsRoutes(app: FastifyInstance, db: DB) {
       tableRedMinutes: Number((t.settings as Record<string, unknown>).tableRedMinutes ?? 0) || 0,
       dayStartHour: dayStartOf(t.settings),
       autoLogoutMinutes: autoLogoutOf(t.settings),
+      askGuests: askGuestsOf(t.settings),
     }
   }
 

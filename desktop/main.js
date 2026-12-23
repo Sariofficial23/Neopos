@@ -649,14 +649,19 @@ function sendToPrinter(ip, port, buf) {
 /** Задания на один принтер идут строго по очереди, разные принтеры печатают одновременно. */
 const printerQueues = new Map()
 
-async function printToNetwork({ ip, port, width, slips }) {
+/** Чеки (HTML) → готовые команды ESC/POS: картинка и отрез после каждого. */
+async function escposJob(slips, width) {
   const dots = width === 58 ? 384 : 576
   const chunks = [Buffer.from([0x1b, 0x40])] // ESC @ — сброс принтера
   for (const html of slips) {
     chunks.push(rasterCommands(await renderSlip(html, dots)))
     chunks.push(Buffer.from([0x1b, 0x64, 0x04, 0x1d, 0x56, 0x42, 0x00])) // подача 4 строки и отрез
   }
-  const job = Buffer.concat(chunks)
+  return Buffer.concat(chunks)
+}
+
+async function printToNetwork({ ip, port, width, slips }) {
+  const job = await escposJob(slips, width)
   const key = `${ip}:${port}`
   const run = (printerQueues.get(key) ?? Promise.resolve()).catch(() => {}).then(() => sendToPrinter(ip, port, job))
   printerQueues.set(key, run)
@@ -664,11 +669,44 @@ async function printToNetwork({ ip, port, width, slips }) {
   return job.length
 }
 
+// ───────────── Печать по USB-кабелю ─────────────
+
+/** Только в проверочном запуске: «принтер» без железа, { path: канал Windows, name } */
+let fakeUsb = null
+
+const usb = require('./usb-print')({
+  exe: path.join(__dirname, 'native', 'usbprint.exe'),
+  readSettings,
+  writeSettings,
+  printHtml,
+  fake: () => fakeUsb,
+})
+
+/** Бегунки, чеки и отчёты приходят со страницы: берём только строки разумного размера. */
+const cleanSlips = (slips) => (Array.isArray(slips) ? slips.filter((s) => typeof s === 'string' && s.length < 2_000_000).slice(0, 30) : [])
+
+/** { devices: подключены, но не настроены; printers: настроены на этом компьютере } */
+ipcMain.handle('neopos:usb-state', async (e) => (trusted(e) ? usb.state() : { devices: [], printers: [] }))
+ipcMain.handle('neopos:usb-printers', (e) => (trusted(e) ? usb.configured() : []))
+ipcMain.handle('neopos:usb-save', (e, p) => (trusted(e) ? usb.save(p) : { ok: false, error: 'rejected' }))
+ipcMain.handle('neopos:usb-remove', (e, id) => (trusted(e) ? usb.remove(String(id)) : { ok: false, error: 'rejected' }))
+ipcMain.handle('neopos:usb-print', async (e, job) => {
+  if (!trusted(e)) return { ok: false, error: 'rejected' }
+  const slips = cleanSlips(job?.slips)
+  if (!slips.length) return { ok: false, error: 'bad_job' }
+  try {
+    await usb.print(String(job.device), slips, () => escposJob(slips, Number(job.width)))
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) }
+  }
+})
+
 ipcMain.handle('neopos:print-net', async (e, job) => {
   if (!trusted(e)) return { ok: false, error: 'rejected' }
   const ip = String(job?.ip ?? '')
   const port = Number(job?.port ?? 9100)
-  const slips = Array.isArray(job?.slips) ? job.slips.filter((s) => typeof s === 'string' && s.length < 2_000_000).slice(0, 30) : []
+  const slips = cleanSlips(job?.slips)
   if (!IP_RE.test(ip) || !(port > 0 && port < 65536) || !slips.length) return { ok: false, error: 'bad_job' }
   try {
     await printToNetwork({ ip, port, width: Number(job.width), slips })
@@ -805,6 +843,95 @@ async function smoke() {
   app.exit(out.ok ? 0 : 1)
 }
 
+/** Стол открывается сразу; после включения «Спрашивать количество гостей» в бэк-офисе касса спрашивает. */
+async function smokeGuests(js, until, shot) {
+  const r = {}
+  const table = (n) => js(win, `[...document.querySelectorAll('button.table')].find((b) => b.querySelector('b').textContent.trim().endsWith(' ${n}')).click()`)
+  await until(win, "document.querySelectorAll('button.table').length === 2")
+  await table(1)
+  r.opensAtOnce = !!(await until(win, "!!document.querySelector('.order-work') && !document.querySelector('.gpad')"))
+  await shot(win, 'guests-1-order')
+  await js(panelWin, "document.querySelector('aside nav a[href*=settings]').click()")
+  const toggle = "[...document.querySelectorAll('label')].find((l) => l.textContent.includes('Спрашивать количество гостей'))"
+  await until(panelWin, `!!${toggle}`)
+  r.offByDefault = await js(panelWin, `!${toggle}.querySelector('input').checked`)
+  await js(panelWin, `${toggle}.scrollIntoView({ block: 'center' }); ${toggle}.querySelector('input').click()`)
+  await shot(panelWin, 'guests-2-switch')
+  await js(panelWin, "document.querySelector('form').requestSubmit()")
+  r.saved = !!(await until(panelWin, "document.body.innerText.includes('✓')"))
+  await win.loadURL(LOCAL_URL)
+  await until(win, "!!document.querySelector('.pin-pad') || !!document.querySelector('button.table')")
+  if (await js(win, "!!document.querySelector('.pin-pad')")) await js(win, "for (const d of '4321') [...document.querySelectorAll('.pin-pad button')].find((b) => b.textContent.trim() === d).click()")
+  await until(win, "document.querySelectorAll('button.table').length === 2")
+  await table(2)
+  r.asksWhenOn = !!(await until(win, "!!document.querySelector('.gpad')"))
+  await js(win, "document.querySelector('.dlg h2 button').click()")
+  r.ok = Object.values(r).every(Boolean)
+  return r
+}
+
+/** USB-принтер от кабеля до чека: появился в «Устройствах», пробная печать, настройка, чек, кабель вынули. */
+async function smokeUsb(js, until, shot) {
+  const r = {}
+  let jobs = []
+  const pipe = '\\\\.\\pipe\\neopos-usb-' + process.pid
+  const printer = net.createServer((sock) => {
+    const parts = []
+    sock.on('error', () => {})
+    sock.on('data', (d) => parts.push(d))
+    sock.on('close', () => jobs.push(Buffer.concat(parts)))
+  })
+  await new Promise((resolve) => printer.listen(pipe, resolve))
+  const row = "[...document.querySelectorAll('.printer-row')].find((x) => x.querySelector('b').textContent === 'XP-80C')"
+  const press = (scope, text) => js(win, `[...(${scope}).querySelectorAll('button')].find((b) => b.textContent.trim() === '${text}').click()`)
+  const printed = async () => {
+    const got = await waitFor(async () => jobs.length > 0, 20_000)
+    const job = jobs[0] ?? Buffer.alloc(0)
+    jobs = []
+    // ESC @ в начале, растр GS v 0 и отрез GS V в конце
+    return !!got && job.readUInt16BE(0) === 0x1b40 && job.includes(Buffer.from([0x1d, 0x76, 0x30])) && job.subarray(-4).equals(Buffer.from([0x1d, 0x56, 0x42, 0])) ? job : null
+  }
+  await js(win, "document.querySelector('header button.ico').click()")
+  await until(win, "[...document.querySelectorAll('.cp-tile')].some((b) => b.textContent === 'Устройства')")
+  await js(win, "[...document.querySelectorAll('.cp-tile')].find((b) => b.textContent === 'Устройства').click()")
+  r.empty = !!(await until(win, "document.querySelector('.dlg')?.innerText.includes('USB-принтер не найден')"))
+  await shot(win, 'usb-1-empty')
+  fakeUsb = { path: pipe, name: 'XP-80C' }
+  r.appeared = !!(await until(win, `!!${row}`))
+  await shot(win, 'usb-2-found')
+  await press(row, 'Тест')
+  r.test = !!(await printed())
+  await press(row, 'Настроить')
+  await until(win, "!!document.querySelector('.dlg form')")
+  await shot(win, 'usb-3-form')
+  await press("document.querySelector('.dlg form')", 'Пробная печать')
+  const wide = await printed()
+  // 80 мм — 576 точек, 72 байта в строке
+  r.width80 = wide?.[wide.indexOf(Buffer.from([0x1d, 0x76, 0x30])) + 4] === 72
+  await until(win, "!document.querySelector('.dlg form .btn.send').disabled")
+  await js(win, "document.querySelector('.dlg form').requestSubmit()")
+  r.saved = !!(await until(win, `(${row})?.innerText.includes('Чеки гостям')`))
+  await shot(win, 'usb-4-saved')
+  // Эта кнопка печатает тем же путём, что и чеки гостям.
+  await js(win, "document.querySelector('.sys-printer').open = true")
+  await until(win, "!!document.querySelector('.sys-printer .btn')")
+  await js(win, "document.querySelector('.sys-printer .btn').click()")
+  const receipt = await printed()
+  r.receipt = !!receipt
+  const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice(8)
+  if (shots && wide && receipt) fs.writeFileSync(path.join(shots, 'usb-print.bin'), Buffer.concat([wide, receipt]))
+  fakeUsb = null
+  printer.close()
+  r.unplugged = !!(await until(win, `(${row})?.innerText.includes('Не подключён')`))
+  await press(row, 'Тест')
+  r.error = !!(await until(win, "document.body.innerText.includes('проверьте USB-кабель')"))
+  await shot(win, 'usb-5-unplugged')
+  await js(win, "document.querySelector('.dlg h2 button').click()")
+  await until(win, "!document.querySelector('.dlg')")
+  r.ok = Object.values(r).every(Boolean)
+  return r
+}
+
 /** Проверка офлайн-программы от первого запуска до продажи: --smoke --shots=<папка>. Данные — временные. */
 async function smokeOffline() {
   const out = {}
@@ -855,6 +982,14 @@ async function smokeOffline() {
     out.panelMenu = await js(panelWin, "document.querySelectorAll('aside nav a').length")
     out.noSubscription = await js(panelWin, "!document.querySelector('a[href*=subscription]')")
     await shot(panelWin, '3-back-office')
+    await js(
+      panelWin,
+      `(async () => {
+        const post = (p, body) => fetch('/api' + p, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('neopos.token') }, body: JSON.stringify(body) }).then((r) => r.json())
+        const hall = await post('/halls', { name: 'Зал' })
+        for (const name of ['1', '2']) await post('/tables', { hallId: hall.id, name })
+      })()`,
+    )
     await js(win, "for (const d of '4321') [...document.querySelectorAll('.pin-pad button')].find((b) => b.textContent.trim() === d).click()")
     out.shift = !!(await until(win, "!!document.querySelector('.btn.close')"))
     await js(win, "document.querySelector('form').requestSubmit()")
@@ -863,11 +998,13 @@ async function smokeOffline() {
     await shot(win, '4-hall')
     out.printers = (await js(win, 'window.neoposDesktop.printers()')).length
     out.panelLang = await js(panelWin, 'document.querySelector("aside nav").innerText.includes("Меню")')
+    out.guests = await smokeGuests(js, until, shot)
+    out.usb = await smokeUsb(js, until, shot)
     // Копия: в папку компьютера и на «флешку»; окно показывает обе.
     const flash = fs.mkdtempSync(path.join(os.tmpdir(), 'neopos-flash-'))
     saveBackup({ extra: flash })
     out.backup = (await js(win, 'window.neoposDesktop.backupNow()')).folders.map((f) => !!f.lastOk && !f.error)
-    await js(win, "document.querySelector('header button:last-of-type').click()")
+    await js(win, "if (!document.querySelector('.cp-tile')) document.querySelector('header button.ico').click()")
     await until(win, "[...document.querySelectorAll('.cp-tile')].some((b) => b.textContent === 'Копии базы')")
     await js(win, "[...document.querySelectorAll('.cp-tile')].find((b) => b.textContent === 'Копии базы').click()")
     out.backupDialog = !!(await until(win, "document.querySelectorAll('.lan-box b.ok').length === 2"))
@@ -895,7 +1032,7 @@ async function smokeOffline() {
     await stopServer()
     fs.rmSync(flash, { recursive: true, force: true })
     out.blocked = (fs.readFileSync(path.join(app.getPath('userData'), 'local-server.log'), 'utf8').match(/^BLOCKED/gm) ?? []).length
-    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
+    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.guests.ok && out.usb.ok && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
   } catch (err) {
     out.ok = false
     out.error = String(err?.message || err)

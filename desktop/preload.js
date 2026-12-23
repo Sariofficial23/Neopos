@@ -17,6 +17,14 @@ contextBridge.exposeInMainWorld('neoposDesktop', {
   printNet: (job) => ipcRenderer.invoke('neopos:print-net', job),
   /** Найти принтеры в локальной сети (порт 9100) → [{ ip, network }] */
   scanPrinters: () => ipcRenderer.invoke('neopos:scan-printers'),
+  /** USB-принтеры этого компьютера: { devices: [{ id, name, windowsName, mode }], printers: [...] } */
+  usbState: () => ipcRenderer.invoke('neopos:usb-state'),
+  /** Только настроенные, без опроса кабелей */
+  usbPrinters: () => ipcRenderer.invoke('neopos:usb-printers'),
+  usbSave: (printer) => ipcRenderer.invoke('neopos:usb-save', printer),
+  usbRemove: (id) => ipcRenderer.invoke('neopos:usb-remove', id),
+  /** { device, width, slips: [html, ...] } → { ok, error? } */
+  usbPrint: (job) => ipcRenderer.invoke('neopos:usb-print', job),
   /** Проверить и установить новую версию программы → { status, version? } */
   ...(offline
     ? {

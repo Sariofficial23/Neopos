@@ -49,6 +49,7 @@ const dict = {
     uz: 'Shu vaqtgacha bo‘lgan tungi savdo kechagi kunga qo‘shiladi. Hisobotlar va kassa shu vaqtdan hisoblaydi.',
     ru: 'Ночные продажи до этого часа относятся к прошлому дню. От него считают отчёты панели и кассы.',
   },
+  askGuests: { uz: 'Stol ochilganda mehmonlar sonini so‘rash', ru: 'Спрашивать количество гостей при открытии стола' },
   autoLogout: { uz: 'Kassadan avtomatik chiqish, daqiqa', ru: 'Автовыход с кассы, минут' },
   autoLogoutHint: {
     uz: 'Shuncha daqiqa harakatsizlikdan keyin kassa PIN-kod ekraniga qaytadi. 0 — chiqmaydi.',
@@ -252,8 +253,8 @@ const dict = {
   receiptFooter: { uz: 'Chek ostidagi matn', ru: 'Текст внизу чека' },
   receiptFooterHint: { uz: 'Masalan: Tashrifingiz uchun rahmat!', ru: 'Например: Спасибо за визит!' },
   printNote: {
-    uz: 'Kassa kompyuterdagi asosiy printerga chop etadi. Mehmon hisobi (predchek) kassadagi printer tugmasi bilan chiqariladi.',
-    ru: 'Касса печатает на основной принтер компьютера. Счёт гостю (предчек) печатается кнопкой с принтером на кассе.',
+    uz: 'Printerlar kassada sozlanadi: ☰ → «Qurilmalar». Mehmon hisobi (predchek) kassadagi printer tugmasi bilan chiqariladi.',
+    ru: 'Принтеры настраиваются на кассе: ☰ → «Устройства». Счёт гостю (предчек) печатается кнопкой с принтером на кассе.',
   },
   receiptPreview: { uz: 'Chek ko‘rinishi', ru: 'Вид чека' },
   total: { uz: 'JAMI', ru: 'ИТОГО' },

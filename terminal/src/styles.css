@@ -251,6 +251,9 @@ input, textarea { user-select: text; }
 .printer-info { min-width: 0; display: grid; gap: 3px; }
 .printer-info b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .printer-info small { color: var(--muted); font-size: 13px; }
+/* Горит зелёным, пока принтер виден на кабеле */
+.usb-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #e03131; }
+.usb-dot.on { background: #2bb656; }
 .printer-actions { display: flex; gap: 6px; }
 .printer-actions .btn { height: 40px; padding: 0 12px; font-size: 13px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }

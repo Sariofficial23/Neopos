@@ -39,6 +39,8 @@ try {
   ok('kassa gets both settings', boot.dayStartHour === 0 && boot.autoLogoutMinutes === 0)
   ok('panel session gets the day start', (await j('GET', '/auth/me', null, owner)).tenant?.dayStartHour === 0)
   // Старая версия панели не присылает новые поля — значения не должны сброситься
+  const asks = async (v) => (await set({ askGuests: v })).askGuests === v && (await j('GET', '/pos/bootstrap', null, admin)).askGuests === v
+  ok('guest question switches on and off, kassa sees it', (await asks(true)) && (await asks(false)))
   const { dayStartHour: _d, autoLogoutMinutes: _a, ...oldBody } = initial
   await j('PATCH', '/settings', oldBody, owner)
   const kept = await j('GET', '/settings', null, owner)
