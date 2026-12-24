@@ -238,7 +238,7 @@ const dict = {
   margin: { uz: 'Marja', ru: 'Маржа' },
   kCost: { uz: 'Tannarx', ru: 'Себестоимость' },
   kNet: { uz: 'Sof foyda', ru: 'Чистая прибыль' },
-  kNetHint: { uz: 'Tushum − tannarx − kassadan xarajatlar', ru: 'Выручка − себестоимость − расходы из кассы' },
+  kNetHint: { uz: 'Tushum − tannarx − xarajatlar', ru: 'Выручка − себестоимость − расходы' },
   nowIs: { uz: 'Hozir', ru: 'Сейчас' },
   workDay: { uz: 'ish kuni', ru: 'рабочий день' },
   workDayTill: { uz: 'tugashi', ru: 'до' },
@@ -303,6 +303,9 @@ const dict = {
 
   // Категории расходов и операции кассы
   financeCats: { uz: 'Kassa xarajatlari va kirimlari kategoriyalari', ru: 'Категории расходов и доходов кассы' },
+  catGoods: { uz: 'Mahsulot xaridi — foydadan ayrilmaydi', ru: 'Закупка продуктов — не вычитать из прибыли' },
+  goodsMark: { uz: 'xarid, foydadan ayrilmaydi', ru: 'закупка, не вычитается' },
+  goodsApart: { uz: 'Mahsulot xaridi alohida', ru: 'Отдельно закупка продуктов' },
   financeCatsHint: {
     uz: 'Kassir «Operatsiya qo‘shish»da shu ro‘yxatdan tanlaydi. Ichki kategoriyalar ham bo‘lishi mumkin: «Kommunal → Internet».',
     ru: 'Кассир выбирает из этого списка в «Добавить операцию». Можно делать вложенные: «Коммунальные → Интернет».',

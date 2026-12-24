@@ -83,6 +83,8 @@ try {
   await cash('income', 100000, cat('income', 'Размен'))
   await cash('expense', 30000, cat('expense', 'Такси'))
   await cash('expense', 5000, cat('expense', 'Хозтовары'))
+  // Закупка продуктов уже в себестоимости: деньги из кассы ушли, а прибыль та же
+  await cash('expense', 40000, cat('expense', 'Мясо'))
   await cash('collection', 50000)
 
   const want = { receipts: 5, revenue: 242700, cost: 121000, profit: 121700, net: 86700, service: 10200 }
@@ -91,7 +93,7 @@ try {
   const get = (p, n = 0) => P('GET', `/reports/${p}?from=${day(n)}&to=${day(n)}`)
   const s = await get('summary')
   ok('back office: revenue, cost, expenses, net profit', same(s.totals), s.totals)
-  ok('expenses, income and collection are apart', s.cash.expense === 35000 && s.cash.income === 100000 && s.cash.collection === 50000, s.cash)
+  ok('expenses, income and collection are apart', s.cash.expense === 75000 && s.cash.goods === 40000 && s.cash.income === 100000 && s.cash.collection === 50000, s.cash)
   ok('payments add up to revenue', s.byMethod.reduce((x, m) => x + m.amount, 0) === 242700)
   ok('by day, hour, waiter, sale type: the same revenue', ['byDay', 'byHour', 'byWaiter', 'bySaleType'].every((k) => s[k].reduce((x, r) => x + r.revenue, 0) === 242700))
   const pr = (await get('products')).rows
@@ -99,7 +101,15 @@ try {
   ok('kassa report by date is the same', same((await K('GET', `/report?from=${encodeURIComponent(new Date(Date.now() - 3600_000).toISOString())}&to=${encodeURIComponent(new Date(Date.now() + 1000).toISOString())}`)).totals))
   const shift = await K('GET', '/shift')
   ok('kassa report by shift is the same', same((await K('GET', '/report?shiftId=' + shift.shift.id)).totals))
-  ok('cash in the drawer: 202 200 + 100 000 − 35 000 − 50 000', shift.summary.expectedCash === 217200, shift.summary.expectedCash)
+  ok('cash in the drawer: 202 200 + 100 000 − 75 000 − 50 000', shift.summary.expectedCash === 177200, shift.summary.expectedCash)
+  const food = cats.find((x) => x.name === 'Продукты')
+  const setGoods = (goods) => P('PATCH', '/finance-categories/' + food.id, { kind: 'expense', name: food.name, sort: food.sort, goods })
+  await setGoods(false)
+  ok('switch off: purchases are subtracted again', (await get('summary')).totals.net === 46700)
+  await setGoods(undefined)
+  ok('rename without the switch does not change it', (await get('summary')).totals.net === 46700)
+  await setGoods(true)
+  ok('switch on: not subtracted', (await get('summary')).totals.net === 86700)
   ok('yesterday is empty', (await get('summary', 1)).totals.revenue === 0)
 
   // Чек А закрыли за минуту до начала рабочего дня, чек Б — через минуту после

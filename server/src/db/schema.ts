@@ -396,6 +396,8 @@ export const financeCategories = pgTable(
     kind: text('kind').notNull(),
     parentId: uuid('parent_id'),
     name: text('name').notNull(),
+    /** Закупка товара: уже учтена в себестоимости блюд, из прибыли второй раз не вычитается. Действует и на подкатегории. */
+    goods: boolean('goods').notNull().default(false),
     sort: integer('sort').notNull().default(0),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     createdAt: createdAt(),

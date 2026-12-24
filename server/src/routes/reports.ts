@@ -163,12 +163,14 @@ export async function buildSummary(db: DB, tenantId: string, f: ReportFilter) {
 
     // Операции с наличными за период: расходы, доходы, инкассация — по категориям.
     const parentCat = alias(schema.financeCategories, 'parent_cat')
+    const isGoods = sql<boolean>`(coalesce(${schema.financeCategories.goods}, false) or coalesce(${parentCat.goods}, false))`
     const cashRows = await db
       .select({
         type: schema.cashMovements.type,
         kind: schema.cashMovements.kind,
         category: schema.financeCategories.name,
         parent: parentCat.name,
+        goods: isGoods,
         amount: num(sql`sum(${schema.cashMovements.amount})`),
         count: num(sql`count(*)`),
       })
@@ -183,16 +185,18 @@ export async function buildSummary(db: DB, tenantId: string, f: ReportFilter) {
             : and(gte(schema.cashMovements.createdAt, f.start), lt(schema.cashMovements.createdAt, f.end)),
         ),
       )
-      .groupBy(schema.cashMovements.type, schema.cashMovements.kind, schema.financeCategories.name, parentCat.name)
+      .groupBy(schema.cashMovements.type, schema.cashMovements.kind, schema.financeCategories.name, parentCat.name, isGoods)
     // Старые операции без типа: внесение считаем доходом, изъятие — расходом.
     const typeOf = (r: { type: string | null; kind: string }) => r.type ?? (r.kind === 'in' ? 'income' : 'expense')
     const cashSum = (t: string) => cashRows.filter((r) => typeOf(r) === t).reduce((a, r) => a + r.amount, 0)
     const cash = {
       expense: cashSum('expense'),
+      /** Часть расходов — закупка товара: она уже сидит в себестоимости блюд */
+      goods: cashRows.filter((r) => typeOf(r) === 'expense' && r.goods).reduce((a, r) => a + r.amount, 0),
       income: cashSum('income'),
       collection: cashSum('collection'),
       byCategory: cashRows
-        .map((r) => ({ type: typeOf(r), name: r.category, parent: r.parent, amount: r.amount, count: r.count }))
+        .map((r) => ({ type: typeOf(r), name: r.category, parent: r.parent, goods: typeOf(r) === 'expense' && r.goods, amount: r.amount, count: r.count }))
         .sort((a, b) => b.amount - a.amount),
     }
     // Отделы (кухня, бар…) — по снимку отдела в строке чека.
@@ -223,8 +227,8 @@ export async function buildSummary(db: DB, tenantId: string, f: ReportFilter) {
         cost,
         /** Валовая прибыль: выручка минус себестоимость проданного */
         profit: totals.revenue - cost,
-        /** Чистая прибыль: валовая минус расходы из кассы. Доходы (размен, деньги владельца) и инкассация — не прибыль. */
-        net: totals.revenue - cost - cash.expense,
+        /** Чистая прибыль: валовая минус расходы из кассы, кроме закупки товара. Доходы (размен, деньги владельца) и инкассация — не прибыль. */
+        net: totals.revenue - cost - (cash.expense - cash.goods),
         /** Продажи товаров без указанной себестоимости — по ним прибыль завышена */
         noCostAmount: byProduct.reduce((s, p) => s + p.noCostAmount, 0),
       },

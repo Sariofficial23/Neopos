@@ -24,9 +24,10 @@ type Summary = {
   voids: { count: number; amount: number }
   cash: {
     expense: number
+    goods: number
     income: number
     collection: number
-    byCategory: { type: string; name: string | null; parent: string | null; amount: number; count: number }[]
+    byCategory: { type: string; name: string | null; parent: string | null; goods: boolean; amount: number; count: number }[]
   }
   byDay: { day: string; receipts: number; revenue: number }[]
   byHour: { hour: number; receipts: number; revenue: number }[]
@@ -315,7 +316,7 @@ export function ReportsPage() {
                   value={money(data.totals.profit)}
                   hint={data.totals.revenue ? `${t('margin')}: ${Math.round((data.totals.profit / data.totals.revenue) * 100)}%` : undefined}
                 />
-                <Kpi label={t('cashExpense')} value={money(data.cash.expense)} />
+                <Kpi label={t('cashExpense')} value={money(data.cash.expense - data.cash.goods)} hint={data.cash.goods ? `${t('goodsApart')}: ${money(data.cash.goods)}` : undefined} />
                 <Kpi label={t('kNet')} value={money(data.totals.net)} hint={t('kNetHint')} />
                 <Kpi label={t('kDiscounts')} value={money(data.totals.discounts)} />
                 <Kpi label={t('kService')} value={money(data.totals.service)} />
@@ -378,7 +379,7 @@ export function ReportsPage() {
                   .filter((c) => c.type !== 'collection')
                   .map((c, i) => ({
                     key: `${c.type}-${c.parent ?? ''}-${c.name ?? ''}-${i}`,
-                    name: `${c.type === 'income' || c.type === 'debt' ? '＋ ' : ''}${c.parent ? `${c.parent} → ` : ''}${c.type === 'debt' ? t('debtReturned') : (c.name ?? t('noCategory'))}`,
+                    name: `${c.type === 'income' || c.type === 'debt' ? '＋ ' : ''}${c.parent ? `${c.parent} → ` : ''}${c.type === 'debt' ? t('debtReturned') : (c.name ?? t('noCategory'))}${c.goods ? ` · ${t('goodsMark')}` : ''}`,
                     qty: String(c.count),
                     amount: c.amount,
                   }))}

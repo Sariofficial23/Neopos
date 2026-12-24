@@ -434,6 +434,7 @@ const R = {
   cost: { uz: 'Tannarx', ru: 'Себестоимость' },
   gross: { uz: 'Yalpi foyda', ru: 'Валовая прибыль' },
   net: { uz: 'SOF FOYDA', ru: 'ЧИСТАЯ ПРИБЫЛЬ' },
+  goods: { uz: 'Mahsulot xaridi', ru: 'Закупка продуктов' },
   notProfit: { uz: 'Foydaga kirmaydi', ru: 'Не входит в прибыль' },
   noCost: { uz: 'Tannarxsiz savdo', ru: 'Продажи без себестоимости' },
   total: { uz: 'JAMI', ru: 'ИТОГО' },
@@ -448,7 +449,7 @@ type Named = { uz: string; ru: string }
 export type PeriodSummary = {
   totals: { receipts: number; revenue: number; guests: number; discounts: number; service: number; average: number; cost: number; profit: number; /** Нет — сервер старый */ net?: number; noCostAmount: number }
   voids: { count: number; amount: number }
-  cash: { expense: number; income: number; collection: number; byCategory: { type: string; name: string | null; parent: string | null; amount: number; count: number }[] }
+  cash: { expense: number; /** Закупка товара; нет — сервер старый */ goods?: number; income: number; collection: number; byCategory: { type: string; name: string | null; parent: string | null; goods?: boolean; amount: number; count: number }[] }
   byMethod: { id: string; name: Named; amount: number }[]
   bySaleType: { id: string; name: Named; receipts: number; revenue: number }[]
   byWaiter: { id: string; name: string; receipts: number; revenue: number }[]
@@ -474,9 +475,9 @@ export function periodReport(s: PeriodSummary, type: ReportType, boot: Boot, lan
       ? rows.map((r) => kv(`${r.name} (${r.receipts})`, money(r.revenue))).join('') +
         `<hr />${kv(L('total'), money(rows.reduce((a, r) => a + r.revenue, 0)), 'total')}`
       : empty
-  const cashList = (kind: string) =>
+  const cashList = (kind: string, goods = false) =>
     s.cash.byCategory
-      .filter((c) => c.type === kind)
+      .filter((c) => c.type === kind && !!c.goods === goods)
       .map((c) => kv(esc([c.parent, c.name ?? L('noCategory')].filter(Boolean).join(' → ')) + (c.count > 1 ? ` (${c.count})` : ''), money(c.amount)))
       .join('')
 
@@ -510,15 +511,16 @@ export function periodReport(s: PeriodSummary, type: ReportType, boot: Boot, lan
   } else {
     // Финансовый: выручка − себестоимость − расходы из кассы = чистая прибыль.
     const net = s.totals.net ?? s.totals.revenue - s.totals.cost - s.cash.expense
-    // Размен, деньги владельца и инкассация прибыль не меняют — показываем отдельно, после итога.
-    const other = (s.cash.income ? cashList('income') + kv(L('income'), '+' + money(s.cash.income), 'item') : '') + (s.cash.collection ? kv(L('collection'), '−' + money(s.cash.collection)) : '')
+    const goods = s.cash.goods ?? 0
+    // Закупка продуктов уже в себестоимости; размен, деньги владельца и инкассация прибыль не меняют — показываем отдельно, после итога.
+    const other = (goods ? cashList('expense', true) + kv(L('goods'), '−' + money(goods), 'item') : '') + (s.cash.income ? cashList('income') + kv(L('income'), '+' + money(s.cash.income), 'item') : '') + (s.cash.collection ? kv(L('collection'), '−' + money(s.cash.collection)) : '')
     body = `
       ${kv(L('revenue'), money(s.totals.revenue), 'total')}
       ${kv(L('cost'), (s.totals.cost ? '−' : '') + money(s.totals.cost))}
       ${kv(L('gross'), money(s.totals.profit))}
       <hr /><div class="item">${L('expense')}</div>
       ${cashList('expense') || kv('—', '0')}
-      ${kv(L('expense'), '−' + money(s.cash.expense), 'item')}
+      ${kv(L('expense'), '−' + money(s.cash.expense - goods), 'item')}
       <hr />${kv(L('net'), money(net), 'total')}
       ${s.totals.noCostAmount ? `<div class="small">${L('noCost')}: ${money(s.totals.noCostAmount)}</div>` : ''}
       ${other ? `<hr /><div class="item">${L('notProfit')}</div>${other}` : ''}`

@@ -9,12 +9,12 @@ import { isLocalPeer } from '../offline/lan.js'
 const { financeCategories, printers, users, roles, departments } = schema
 const idParam = z.object({ id: z.string().uuid() })
 
-type Seed = { uz: string; ru: string; children?: { uz: string; ru: string }[] }
+type Seed = { uz: string; ru: string; goods?: boolean; children?: { uz: string; ru: string }[] }
 
 /** Стартовые категории — чтобы кассир сразу мог провести расход. Владелец меняет их в панели. */
 const DEFAULTS: Record<'expense' | 'income', Seed[]> = {
   expense: [
-    { uz: 'Mahsulotlar', ru: 'Продукты', children: [{ uz: 'Bozor', ru: 'Базар' }, { uz: 'Go‘sht', ru: 'Мясо' }, { uz: 'Ichimliklar', ru: 'Напитки' }] },
+    { uz: 'Mahsulotlar', ru: 'Продукты', goods: true, children: [{ uz: 'Bozor', ru: 'Базар' }, { uz: 'Go‘sht', ru: 'Мясо' }, { uz: 'Ichimliklar', ru: 'Напитки' }] },
     {
       uz: 'Kommunal xizmatlar',
       ru: 'Коммунальные',
@@ -45,7 +45,7 @@ export async function ensureFinanceCategories(db: DB, tenantId: string) {
       for (const [i, top] of DEFAULTS[kind].entries()) {
         const [parent] = await tx
           .insert(financeCategories)
-          .values({ tenantId, kind, name: top[lang], sort: i })
+          .values({ tenantId, kind, name: top[lang], goods: top.goods ?? false, sort: i })
           .returning({ id: financeCategories.id })
         if (top.children?.length) {
           await tx.insert(financeCategories).values(
@@ -65,6 +65,7 @@ async function listCategories(db: DB, tenantId: string) {
       kind: financeCategories.kind,
       parentId: financeCategories.parentId,
       name: financeCategories.name,
+      goods: financeCategories.goods,
       sort: financeCategories.sort,
     })
     .from(financeCategories)
@@ -117,6 +118,8 @@ export function financeRoutes(app: FastifyInstance, db: DB) {
     kind: z.enum(['expense', 'income']),
     name: z.string().trim().min(1).max(60),
     parentId: z.string().uuid().nullish(),
+    /** Закупка товара. Не прислано — не меняется. */
+    goods: z.boolean().optional(),
     sort: z.number().int().min(0).max(10000).default(0),
   })
 
@@ -145,7 +148,7 @@ export function financeRoutes(app: FastifyInstance, db: DB) {
     await assertParent(tenantId, body.parentId, body.kind, id)
     const [row] = await db
       .update(financeCategories)
-      .set({ name: body.name, parentId: body.parentId ?? null, sort: body.sort })
+      .set({ name: body.name, goods: body.goods, parentId: body.parentId ?? null, sort: body.sort })
       .where(and(eq(financeCategories.id, id), eq(financeCategories.tenantId, tenantId), isNull(financeCategories.deletedAt)))
       .returning()
     if (!row) throw new HttpError(404, 'not_found')

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api'
 import { useI18n } from '../i18n'
-import { ErrorNote, Segmented } from '../ui'
+import { ErrorNote, Segmented, Toggle } from '../ui'
 
-type Cat = { id: string; kind: 'expense' | 'income'; parentId: string | null; name: string; sort: number }
+type Cat = { id: string; kind: 'expense' | 'income'; parentId: string | null; name: string; goods: boolean; sort: number }
 
 /** Категории расходов и доходов кассы: их выбирает кассир в «Добавить операцию». */
 export function FinanceCategoriesCard() {
@@ -13,7 +13,7 @@ export function FinanceCategoriesCard() {
   const [error, setError] = useState<string | null>(null)
   const [newName, setNewName] = useState('')
   const [newParent, setNewParent] = useState('')
-  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null)
+  const [editing, setEditing] = useState<{ id: string; name: string; goods: boolean } | null>(null)
 
   const errText = useCallback((err: unknown) => tErr(err instanceof ApiError ? err.code : 'internal'), [tErr])
 
@@ -45,9 +45,9 @@ export function FinanceCategoriesCard() {
     }
   }
 
-  async function rename(c: Cat, name: string) {
+  async function save(c: Cat, name: string, goods: boolean) {
     try {
-      await api(`/finance-categories/${c.id}`, { method: 'PATCH', body: { kind: c.kind, name, parentId: c.parentId, sort: c.sort } })
+      await api(`/finance-categories/${c.id}`, { method: 'PATCH', body: { kind: c.kind, name, goods, parentId: c.parentId, sort: c.sort } })
       setEditing(null)
       await load()
     } catch (err) {
@@ -70,26 +70,32 @@ export function FinanceCategoriesCard() {
     <div key={c.id} className={`flex items-center justify-between gap-2 py-2 ${child ? 'pl-6' : ''}`}>
       {editing?.id === c.id ? (
         <form
-          className="flex flex-1 gap-2"
+          className="flex flex-1 flex-wrap gap-2"
           onSubmit={(e) => {
             e.preventDefault()
-            if (editing.name.trim()) void rename(c, editing.name.trim())
+            if (editing.name.trim()) void save(c, editing.name.trim(), editing.goods)
           }}
         >
-          <input className="input h-9" autoFocus maxLength={60} value={editing.name} onChange={(e) => setEditing({ id: c.id, name: e.target.value })} />
+          <input className="input h-9 min-w-40 flex-1" autoFocus maxLength={60} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
           <button className="btn btn-primary h-9">{t('save')}</button>
           <button type="button" className="btn btn-ghost h-9" onClick={() => setEditing(null)}>
             {t('cancel')}
           </button>
+          {c.kind === 'expense' && !child && (
+            <div className="w-full">
+              <Toggle checked={editing.goods} onChange={(goods) => setEditing({ ...editing, goods })} label={t('catGoods')} />
+            </div>
+          )}
         </form>
       ) : (
         <>
           <span className={child ? 'text-slate-700' : 'font-medium'}>
             {child ? '— ' : ''}
             {c.name}
+            {c.goods && !child && <span className="ml-2 text-xs font-normal text-slate-500">{t('goodsMark')}</span>}
           </span>
           <span className="flex gap-3 text-sm">
-            <button type="button" className="cursor-pointer font-medium text-brand-600 hover:underline" onClick={() => setEditing({ id: c.id, name: c.name })}>
+            <button type="button" className="cursor-pointer font-medium text-brand-600 hover:underline" onClick={() => setEditing({ id: c.id, name: c.name, goods: c.goods })}>
               {t('edit')}
             </button>
             <button type="button" className="cursor-pointer font-medium text-red-600 hover:underline" onClick={() => void remove(c)}>

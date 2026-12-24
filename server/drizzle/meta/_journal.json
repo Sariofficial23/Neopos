@@ -169,6 +169,13 @@
       "when": 1798129856460,
       "tag": "0023_clock_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798132387108,
+      "tag": "0024_finance_goods",
+      "breakpoints": true
     }
   ]
 }
