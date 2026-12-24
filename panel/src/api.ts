@@ -65,6 +65,8 @@ export type Role = {
   panelAccess: boolean
   terminalAccess: boolean
   permissions: string[]
+  /** Лимит скидки, %: больше — только с ПИН-кодом администратора */
+  maxDiscount: number
   staffCount?: number
 }
 

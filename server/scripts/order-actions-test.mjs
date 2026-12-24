@@ -65,18 +65,18 @@ ok('comp can be switched off', r.subtotal === 20000 + gift.total)
 r = await j('POST', `/pos/receipts/${id}/items/${gift.id}/comp`, { comp: true }, admin)
 
 // Возврат
-ok('open receipt cannot be refunded', (await j('POST', `/pos/receipts/${id}/refund`, null, admin)).error === 'receipt_not_closed')
+ok('open receipt cannot be refunded', (await j('POST', `/pos/receipts/${id}/refund`, { reason: 'test' }, admin)).error === 'receipt_not_closed')
 const before = (await j('GET', '/pos/shift', null, admin)).summary
 const paid = await j('POST', `/pos/receipts/${id}/pay`, { payments: [{ methodId: cash, amount: r.total }] }, admin)
 ok('pay', paid.s === 200)
 const mid = (await j('GET', '/pos/shift', null, admin)).summary
 ok('cash in the drawer grew', mid.expectedCash === before.expectedCash + r.total)
-ok('waiter cannot refund', (await j('POST', `/pos/receipts/${id}/refund`, null, waiter)).s === 403)
-const back = await j('POST', `/pos/receipts/${id}/refund`, null, admin)
+ok('waiter cannot refund', (await j('POST', `/pos/receipts/${id}/refund`, { reason: 'test' }, waiter)).s === 403)
+const back = await j('POST', `/pos/receipts/${id}/refund`, { reason: 'test' }, admin)
 ok('refund', back.s === 200 && back.status === 'refunded')
 const after = (await j('GET', '/pos/shift', null, admin)).summary
 ok('refund takes the money out of the drawer and revenue', after.expectedCash === before.expectedCash && after.revenue === before.revenue)
-ok('refund twice -> 409', (await j('POST', `/pos/receipts/${id}/refund`, null, admin)).s === 409)
+ok('refund twice -> 409', (await j('POST', `/pos/receipts/${id}/refund`, { reason: 'test' }, admin)).s === 409)
 ok('archive shows the refunded receipt', (await j('GET', '/pos/archive', null, admin)).receipts.some((x) => x.id === id && x.status === 'refunded'))
 
 await j('DELETE', '/pos/receipts/' + other.id, null, admin)

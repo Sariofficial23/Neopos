@@ -101,6 +101,8 @@ export type Boot = {
   autoLogoutMinutes?: number
   /** Спрашивать количество гостей при открытии стола; выключено — стол открывается сразу */
   askGuests?: boolean
+  /** Смену закрывают вслепую: этому сотруднику выручку и ожидаемую сумму не показываем */
+  blindClose?: boolean
   user: { userId: string; name: string; lang: Lang; role: { name: string; permissions: string[] } }
   shift: Shift | null
   categories: { id: string; name: L10n; color: string | null; image?: string | null }[]
@@ -112,6 +114,9 @@ export type Boot = {
 }
 
 export type Shift = { id: string; number: number; openedAt: string; openingCash: number }
+
+/** Что посчитать при закрытии смены, кроме наличных: карта, переводы */
+export type ShiftClosing = { openReceipts: number; methods: { methodId: string; name: L10n }[] }
 
 export type ShiftSummary = {
   receipts: number

@@ -128,6 +128,23 @@ const dict = {
   'perm.customers.edit': { uz: 'Mijozlarni tahrirlash', ru: 'Изменение клиентов' },
   'perm.reports.view': { uz: 'Hisobotlar', ru: 'Отчёты' },
   'perm.settings.edit': { uz: 'Sozlamalar', ru: 'Настройки' },
+  'perm.receipt.pay': { uz: 'To‘lov qabul qilish', ru: 'Принимать оплату' },
+  'perm.receipt.debt': { uz: 'Chekni qarzga yopish', ru: 'Закрывать чек в долг' },
+  maxDiscount: { uz: 'Chegirma limiti, %', ru: 'Лимит скидки, %' },
+  maxDiscountHint: { uz: 'Bundan katta chegirma uchun administrator PIN-kodi so‘raladi', ru: 'Для большей скидки касса спросит ПИН-код администратора' },
+  setProtection: { uz: 'O‘g‘irlikdan himoya', ru: 'Защита от воровства' },
+  blindClose: { uz: 'Smenani ko‘r-ko‘rona yopish', ru: 'Закрытие смены вслепую' },
+  blindCloseHint: {
+    uz: 'Kassir pulni sanab kiritadi, qancha bo‘lishi kerakligini ko‘rmaydi. Farqni «Hisobotlar» huquqi borlar ko‘radi.',
+    ru: 'Кассир вводит, сколько насчитал, и не видит, сколько должно быть. Расхождение видят те, у кого есть право «Отчёты».',
+  },
+  managerPin: { uz: 'Xavfli amallar uchun administrator PIN-kodi', ru: 'ПИН-код администратора для опасных действий' },
+  managerPinHint: {
+    uz: 'Chekni qaytarish, qayta ochish va hisob berilgandan keyin taomni o‘chirish yoki bepul qilish.',
+    ru: 'Возврат, повторное открытие чека, удаление или угощение после выданного счёта.',
+  },
+  approvedBy: { uz: 'ruxsat berdi', ru: 'разрешил(а)' },
+  'suKind.card_diff': { uz: 'Karta farqi', ru: 'Расхождение по карте' },
   'perm.receipt.discount': { uz: 'Chegirma berish', ru: 'Делать скидку' },
   'perm.receipt.void_sent_item': {
     uz: 'Oshxonaga yuborilgan taomni o‘chirish',

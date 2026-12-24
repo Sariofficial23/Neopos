@@ -5,7 +5,7 @@ import { dateTime, type Period } from '../period'
 import { ErrorNote } from '../ui'
 import { Kpi } from './Reports'
 
-type Kind = 'void_after_bill' | 'void' | 'refund' | 'reopen' | 'price_down' | 'discount' | 'comp' | 'unlock' | 'cash_diff' | 'cancel' | 'unpaid' | 'service_down'
+type Kind = 'void_after_bill' | 'void' | 'refund' | 'reopen' | 'price_down' | 'discount' | 'comp' | 'unlock' | 'cash_diff' | 'card_diff' | 'cancel' | 'unpaid' | 'service_down'
 type UserRow = {
   userId: string | null
   name: string
@@ -32,7 +32,7 @@ type Case = {
 type Data = { byUser: UserRow[]; cases: Case[]; totalCases: number; totals: { voidAfterBill: number; refunds: number; comps: number; high: number } }
 
 /** Столбцы таблицы по сотрудникам — от самого опасного к менее опасному. */
-const COLS: Kind[] = ['void_after_bill', 'unpaid', 'refund', 'reopen', 'price_down', 'discount', 'comp', 'cash_diff', 'void']
+const COLS: Kind[] = ['void_after_bill', 'unpaid', 'refund', 'reopen', 'price_down', 'discount', 'comp', 'cash_diff', 'card_diff', 'void']
 const LEVEL_CLASS = { high: 'bg-red-100 text-red-700', medium: 'bg-amber-100 text-amber-800', low: 'bg-slate-100 text-slate-600' } as const
 
 /** Отчёт «Подозрительные действия»: кто из сотрудников и что именно делает чаще остальных. */
@@ -64,6 +64,17 @@ export function SuspiciousReport({ period }: { period: Period }) {
   /** Что произошло — простыми словами, с названием позиции и цифрами. */
   function what(c: Case) {
     const d = c.data
+    return [
+      details(c),
+      typeof d.reason === 'string' ? d.reason : '',
+      typeof d.approvedBy === 'string' ? `${t('approvedBy')}: ${d.approvedBy}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }
+
+  function details(c: Case) {
+    const d = c.data
     const name = d.name && typeof d.name === 'object' ? ((d.name as L10n)[lang] ?? '') : ''
     const reason = d.reason && typeof d.reason === 'object' ? ((d.reason as L10n)[lang] ?? '') : ''
     const num = (v: unknown) => (typeof v === 'number' ? money(v) : '')
@@ -79,6 +90,11 @@ export function SuspiciousReport({ period }: { period: Period }) {
         return name
       case 'service_down':
         return `${String(d.from)}% → ${String(d.to)}%`
+      case 'card_diff':
+        return (d.methods as { name: L10n; expected: number; counted: number | null }[])
+          .filter((m) => m.counted !== null && m.counted !== m.expected)
+          .map((m) => `${m.name[lang]}: ${t('suCashExpected')} ${num(m.expected)}, ${t('suCashCounted')} ${num(m.counted)}`)
+          .join('; ')
       case 'cash_diff':
         return `${t('suCashExpected')} ${num(d.expectedCash)}, ${t('suCashCounted')} ${num(d.countedCash)}`
       default:

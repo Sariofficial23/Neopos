@@ -74,6 +74,8 @@ export type AuthContext = {
     panelAccess: boolean
     terminalAccess: boolean
     permissions: string[]
+    /** Самая большая скидка без ПИН-кода администратора, % */
+    maxDiscount: number
   }
 }
 
@@ -139,6 +141,7 @@ export function makeAuthGuards(db: DB) {
         panelAccess: row.role.isOwner || row.role.panelAccess,
         terminalAccess: row.role.isOwner || row.role.terminalAccess,
         permissions: row.role.isOwner ? ALL_PERMISSIONS : row.role.permissions,
+        maxDiscount: row.role.isOwner ? 100 : row.role.maxDiscount,
       },
     }
   }

@@ -15,7 +15,8 @@ import { schema, type DB } from '../db/index.js'
 import { brandImages } from './brand.js'
 import { addCustomerOperation, cancelReceiptDebt, customerOf } from './customers.js'
 import { adjustStockForReceipt } from './supplies.js'
-import { askGuestsOf, autoLogoutOf, dayStartOf } from './settings.js'
+import { approve, shareOf, wasBilled } from './approval.js'
+import { askGuestsOf, autoLogoutOf, blindCloseOf, dayStartOf } from './settings.js'
 import { numberBase } from './sync.js'
 import { listPrinters } from './finance.js'
 
@@ -92,6 +93,13 @@ export function posRoutes(app: FastifyInstance, db: DB) {
   const can = (req: FastifyRequest, perm: string) => req.auth.role.permissions.includes(perm)
   const need = (req: FastifyRequest, perm: string) => {
     if (!can(req, perm)) throw new HttpError(403, 'no_permission')
+  }
+
+  /** Закрытие смены вслепую: кассир не видит, сколько денег должно быть. Тот, кто смотрит отчёты, видит всё. */
+  async function isBlind(conn: Conn, req: FastifyRequest) {
+    if (can(req, 'reports.view')) return false
+    const [t] = await conn.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, req.auth.tenantId))
+    return blindCloseOf(t?.settings)
   }
 
   async function defaultBranch(tenantId: string) {
@@ -313,6 +321,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       dayStartHour: dayStartOf(tenant.settings),
       autoLogoutMinutes: autoLogoutOf(tenant.settings),
       askGuests: askGuestsOf(tenant.settings),
+      blindClose: !can(req, 'reports.view') && blindCloseOf(tenant.settings),
       departments: deps,
       user: req.auth,
       shift: await openShift(db, tenantId),
@@ -400,8 +409,27 @@ export function posRoutes(app: FastifyInstance, db: DB) {
     const shift = await openShift(db, req.auth.tenantId)
     // Выручку и деньги в кассе видит только тот, кто ведёт кассу или смотрит отчёты.
     const money = ['shift.open_close', 'shift.cash_movement', 'reports.view'].some((p) => can(req, p))
-    return { shift, summary: shift && money ? await shiftSummary(db, shift) : null }
+    if (!shift || !money) return { shift, summary: null }
+    const summary = await shiftSummary(db, shift)
+    // Что посчитать при закрытии: безналичные способы — включённые и те, которыми уже платили.
+    const closing = { openReceipts: summary.openReceipts, methods: (await cashlessMethods(db, req.auth.tenantId, shift.id, summary)).map(({ methodId, name }) => ({ methodId, name })) }
+    return { shift, closing, summary: (await isBlind(db, req)) ? null : summary }
   })
+
+  /** Безналичные способы, которые сверяют при закрытии смены (карта, переводы), с суммами по программе. */
+  async function cashlessMethods(conn: Conn, tenantId: string, shiftId: string, summary: Awaited<ReturnType<typeof shiftSummary>>) {
+    const all = await conn.select().from(paymentMethods).where(eq(paymentMethods.tenantId, tenantId)).orderBy(asc(paymentMethods.sort))
+    // Клиент вернул долг картой — эти деньги тоже есть в чеке банковского терминала.
+    const debts = await conn
+      .select({ method: schema.customerOperations.method, amount: schema.customerOperations.amount })
+      .from(schema.customerOperations)
+      .where(and(eq(schema.customerOperations.shiftId, shiftId), eq(schema.customerOperations.kind, 'payment')))
+    const repaid = (name: { uz: string; ru: string }) => debts.filter((d) => d.method?.uz === name.uz && d.method?.ru === name.ru).reduce((s, d) => s + d.amount, 0)
+    return all
+      .filter((m) => m.kind !== 'cash' && m.kind !== 'balance')
+      .map((m) => ({ methodId: m.id, name: m.name, active: m.active, expected: (summary.byMethod.find((b) => b.methodId === m.id)?.amount ?? 0) + repaid(m.name) }))
+      .filter((m) => m.active || m.expected > 0)
+  }
 
   /** Внесение или изъятие наличных из кассы — например, дневной расход на продукты. */
   app.post('/api/pos/shift/cash', pos, async (req) => {
@@ -430,10 +458,10 @@ export function posRoutes(app: FastifyInstance, db: DB) {
     return db.transaction(async (tx) => {
       const shift = await openShift(tx, tenantId)
       if (!shift) throw new HttpError(409, 'shift_closed')
-      if (kind === 'out') {
-        const now = await shiftSummary(tx, shift)
-        if (body.amount > now.expectedCash) throw new HttpError(409, 'not_enough_cash')
-      }
+      const blind = await isBlind(tx, req)
+      const over = kind === 'out' && body.amount > (await shiftSummary(tx, shift)).expectedCash
+      // Вслепую не отказываем: по отказам сумму в кассе можно подобрать. Вместо этого помечаем для владельца.
+      if (over && !blind) throw new HttpError(409, 'not_enough_cash')
       await tx.insert(cashMovements).values({
         tenantId,
         shiftId: shift.id,
@@ -448,9 +476,10 @@ export function posRoutes(app: FastifyInstance, db: DB) {
         tenantId,
         userId: req.auth.userId,
         action: 'cash.' + body.type,
-        data: { amount: body.amount, category: categoryName, note: body.note ?? null, shift: shift.number },
+        suspicious: over,
+        data: { amount: body.amount, category: categoryName, note: body.note ?? null, shift: shift.number, ...(over ? { over: true } : {}) },
       })
-      return { summary: await shiftSummary(tx, shift) }
+      return { summary: blind ? null : await shiftSummary(tx, shift) }
     })
   })
 
@@ -520,25 +549,38 @@ export function posRoutes(app: FastifyInstance, db: DB) {
 
   app.post('/api/pos/shift/close', pos, async (req) => {
     need(req, 'shift.open_close')
-    const { countedCash } = z.object({ countedCash: z.number().int().min(0).max(1e12) }).parse(req.body)
+    const { countedCash, counted } = z
+      .object({
+        countedCash: z.number().int().min(0).max(1e12),
+        /** Итоги по чекам банковского терминала и переводам. Старая касса их не присылает. */
+        counted: z.array(z.object({ methodId: z.string().uuid(), amount: z.number().int().min(0).max(1e12) })).max(50).default([]),
+      })
+      .parse(req.body)
     const tenantId = req.auth.tenantId
     return db.transaction(async (tx) => {
       const shift = await openShift(tx, tenantId)
       if (!shift) throw new HttpError(409, 'shift_closed')
       const summary = await shiftSummary(tx, shift)
       if (summary.openReceipts > 0) throw new HttpError(409, 'open_receipts')
+      const countedMethods = (await cashlessMethods(tx, tenantId, shift.id, summary)).map(({ methodId, name, expected }) => ({
+        methodId,
+        name,
+        expected,
+        counted: counted.find((c) => c.methodId === methodId)?.amount ?? null,
+      }))
       const [closed] = await tx
         .update(shifts)
-        .set({ closedAt: new Date(), closedBy: req.auth.userId, expectedCash: summary.expectedCash, countedCash })
+        .set({ closedAt: new Date(), closedBy: req.auth.userId, expectedCash: summary.expectedCash, countedCash, countedMethods })
         .where(eq(shifts.id, shift.id))
         .returning()
       await tx.insert(auditLog).values({
         tenantId,
         userId: req.auth.userId,
         action: 'shift.close',
-        suspicious: countedCash !== summary.expectedCash,
-        data: { number: shift.number, expectedCash: summary.expectedCash, countedCash },
+        suspicious: countedCash !== summary.expectedCash || countedMethods.some((m) => m.counted !== null && m.counted !== m.expected),
+        data: { number: shift.number, expectedCash: summary.expectedCash, countedCash, methods: countedMethods },
       })
+      if (await isBlind(tx, req)) return { shift: { id: closed.id, number: closed.number, closedAt: closed.closedAt }, summary: null }
       return { shift: closed, summary }
     })
   })
@@ -612,6 +654,23 @@ export function posRoutes(app: FastifyInstance, db: DB) {
         comp: i.comp,
       })),
     }
+  }
+
+  /** Доля скидки на чек от суммы позиций, %. */
+  async function discountShare(tx: Tx, receiptId: string) {
+    const [r] = await tx.select({ off: receipts.discountAmount, subtotal: receipts.subtotal, kind: receipts.discountKind, value: receipts.discountValue }).from(receipts).where(eq(receipts.id, receiptId))
+    return r.kind === 'percent' ? r.value : shareOf(r.off, r.subtotal)
+  }
+
+  /** Скидка на чек вместе со скидками на позиции, %: лимит нельзя обойти, разложив скидку на части. */
+  async function totalShare(tx: Tx, receiptId: string) {
+    const [r] = await tx.select({ off: receipts.discountAmount, subtotal: receipts.subtotal }).from(receipts).where(eq(receipts.id, receiptId))
+    const items = await tx
+      .select({ off: receiptItems.discountAmount })
+      .from(receiptItems)
+      .where(and(eq(receiptItems.receiptId, receiptId), isNull(receiptItems.voidedAt), eq(receiptItems.comp, false)))
+    const onItems = items.reduce((s, i) => s + i.off, 0)
+    return shareOf(onItems + r.off, r.subtotal + onItems)
   }
 
   /** Загружает открытый чек и проверяет, что сотрудник вправе с ним работать. */
@@ -832,9 +891,11 @@ export function posRoutes(app: FastifyInstance, db: DB) {
         await tx.delete(receiptItems).where(eq(receiptItems.id, itemId))
       } else {
         const qty = body.qty ?? item.qty
+        // Скидка суммой уменьшается вместе с количеством: иначе «10 % от десяти порций» станет «100 % от одной».
+        const discount = qty < item.qty ? Math.round((item.discountAmount * qty) / item.qty) : item.discountAmount
         await tx
           .update(receiptItems)
-          .set({ qty, ...lineSums(item.price, qty, item.discountPercent, item.discountAmount), ...(body.comment !== undefined ? { comment: body.comment } : {}) })
+          .set({ qty, ...lineSums(item.price, qty, item.discountPercent, discount), ...(body.comment !== undefined ? { comment: body.comment } : {}) })
           .where(eq(receiptItems.id, itemId))
       }
       await recalc(tx, id)
@@ -854,9 +915,11 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       if (!item || item.voidedAt) throw new HttpError(404, 'not_found')
       const [reason] = await tx.select().from(reasons).where(and(eq(reasons.id, reasonId), eq(reasons.tenantId, tenantId), eq(reasons.kind, 'void')))
       if (!reason) throw new HttpError(400, 'bad_reason')
+      // Гость уже видел счёт — удаление разрешает администратор. Причина здесь выбирается из списка.
+      const okay = (await wasBilled(tx, id)) ? await approve(tx, req, { perm: 'receipt.void_sent_item', reason: false }) : {}
       await tx.update(receiptItems).set({ voidedAt: new Date(), voidedBy: req.auth.userId, reasonId }).where(eq(receiptItems.id, itemId))
       await tx.update(receipts).set({ suspicious: true }).where(eq(receipts.id, id))
-      await log(tx, req, id, 'item.void', { name: item.name, qty: item.qty, total: item.total, reason: reason.name }, true)
+      await log(tx, req, id, 'item.void', { name: item.name, qty: item.qty, total: item.total, ...okay, reason: reason.name }, true)
       await recalc(tx, id)
       return fullReceipt(tx, tenantId, id)
     })
@@ -929,11 +992,12 @@ export function posRoutes(app: FastifyInstance, db: DB) {
           .where(and(eq(receipts.tenantId, tenantId), eq(receipts.tableId, r.tableId), eq(receipts.status, 'open')))
         if (taken) throw new HttpError(409, 'table_taken')
       }
+      const okay = await approve(tx, req, { perm: 'receipt.reopen', reason: true })
       await cancelReceiptDebt(tx, req.auth, r)
       await tx.delete(payments).where(eq(payments.receiptId, id))
       await tx.update(receipts).set({ status: 'open', closedAt: null, billPrinted: false, suspicious: true }).where(eq(receipts.id, id))
       await adjustStockForReceipt(tx, id, 1)
-      await log(tx, req, id, 'receipt.reopen', { number: r.number, total: r.total }, true)
+      await log(tx, req, id, 'receipt.reopen', { number: r.number, total: r.total, ...okay }, true)
       return fullReceipt(tx, tenantId, id)
     })
   })
@@ -1001,12 +1065,13 @@ export function posRoutes(app: FastifyInstance, db: DB) {
           .set({ qty: item.qty - qty, total: item.total - movedTotal, discountAmount: item.discountAmount - movedDiscount })
           .where(eq(receiptItems.id, itemId))
       }
-      // Счёт, выданный гостю до разделения, уже неверен.
+      // Счёт, выданный гостю до разделения, уже неверен. Но то, что гость его видел, помнят обе части.
+      const billed = (await wasBilled(tx, id)) ? { billed: true } : {}
       if (r.billPrinted) await tx.update(receipts).set({ billPrinted: false }).where(eq(receipts.id, id))
       await recalc(tx, id)
       await recalc(tx, created.id)
       await log(tx, req, id, 'receipt.split', { to: created.number, items: want.size })
-      await log(tx, req, created.id, 'receipt.open', { number: created.number, splitFrom: r.number })
+      await log(tx, req, created.id, 'receipt.open', { number: created.number, splitFrom: r.number, ...billed })
       return { receipt: await fullReceipt(tx, tenantId, id), created: await fullReceipt(tx, tenantId, created.id) }
     })
   })
@@ -1033,7 +1098,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       // Счёт, выданный гостю до объединения, уже неверен.
       await tx.update(receipts).set({ guests: target.guests + source.guests, billPrinted: false, customerId: target.customerId ?? source.customerId }).where(eq(receipts.id, id))
       await recalc(tx, id)
-      await log(tx, req, id, 'receipt.merge', { from: source.number })
+      await log(tx, req, id, 'receipt.merge', { from: source.number, ...((await wasBilled(tx, fromId)) ? { billed: true } : {}) })
       await log(tx, req, fromId, 'receipt.merged', { to: target.number })
       return fullReceipt(tx, tenantId, id)
     })
@@ -1177,9 +1242,13 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       const [item] = await tx.select().from(receiptItems).where(and(eq(receiptItems.id, itemId), eq(receiptItems.receiptId, id)))
       if (!item || item.voidedAt) throw new HttpError(404, 'not_found')
       if (item.price !== price) {
+        // Снижение цены — та же скидка: считаем её от цены в меню, чтобы не снижали по чуть-чуть.
+        const [menu] = item.productId ? await tx.select({ price: products.price }).from(products).where(eq(products.id, item.productId)) : []
+        const full = Math.max(item.price, menu?.price ?? 0)
+        const okay = price < item.price ? await approve(tx, req, { perm: 'receipt.discount', percent: shareOf(full - price, full) }) : {}
         await tx.update(receiptItems).set({ price, ...lineSums(price, item.qty, item.discountPercent, item.discountAmount) }).where(eq(receiptItems.id, itemId))
         await tx.update(receipts).set({ suspicious: true }).where(eq(receipts.id, id))
-        await log(tx, req, id, 'item.price', { name: item.name, from: item.price, to: price }, true)
+        await log(tx, req, id, 'item.price', { name: item.name, from: item.price, to: price, ...okay }, true)
         await recalc(tx, id)
       }
       return fullReceipt(tx, req.auth.tenantId, id)
@@ -1211,8 +1280,10 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       // Большая скидка — повод владельцу посмотреть чек.
       const big = sums.discountAmount > 0 && sums.discountAmount * 5 >= sums.total + sums.discountAmount
       if (big) await tx.update(receipts).set({ suspicious: true }).where(eq(receipts.id, id))
-      await log(tx, req, id, 'item.discount', { name: item.name, kind: body.kind, value: body.kind === 'none' ? 0 : body.value, amount: sums.discountAmount }, big)
       await recalc(tx, id)
+      const percentOff = Math.max(shareOf(sums.discountAmount, sums.total + sums.discountAmount), await totalShare(tx, id))
+      const okay = body.kind === 'none' ? {} : await approve(tx, req, { perm: 'receipt.discount', percent: percentOff })
+      await log(tx, req, id, 'item.discount', { name: item.name, kind: body.kind, value: body.kind === 'none' ? 0 : body.value, amount: sums.discountAmount, ...okay }, big)
       return fullReceipt(tx, req.auth.tenantId, id)
     })
   })
@@ -1227,9 +1298,11 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       const [item] = await tx.select().from(receiptItems).where(and(eq(receiptItems.id, itemId), eq(receiptItems.receiptId, id)))
       if (!item || item.voidedAt) throw new HttpError(404, 'not_found')
       if (item.comp !== comp) {
+        // Угощение после выданного счёта обнуляет позицию так же, как удаление.
+        const okay = comp && (await wasBilled(tx, id)) ? await approve(tx, req, { perm: 'receipt.comp', reason: true }) : {}
         await tx.update(receiptItems).set({ comp }).where(eq(receiptItems.id, itemId))
         if (comp) await tx.update(receipts).set({ suspicious: true }).where(eq(receipts.id, id))
-        await log(tx, req, id, comp ? 'item.comp' : 'item.uncomp', { name: item.name, qty: item.qty, total: item.total }, comp)
+        await log(tx, req, id, comp ? 'item.comp' : 'item.uncomp', { name: item.name, qty: item.qty, total: item.total, ...okay }, comp)
         await recalc(tx, id)
       }
       return fullReceipt(tx, req.auth.tenantId, id)
@@ -1250,10 +1323,11 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       if (r.status !== 'closed') throw new HttpError(409, 'receipt_not_closed')
       const shift = await openShift(tx, tenantId)
       if (!shift || shift.id !== r.shiftId) throw new HttpError(409, 'refund_other_shift')
+      const okay = await approve(tx, req, { perm: 'receipt.refund', reason: true })
       await cancelReceiptDebt(tx, req.auth, r)
       await tx.update(receipts).set({ status: 'refunded', suspicious: true }).where(eq(receipts.id, id))
       await adjustStockForReceipt(tx, id, 1)
-      await log(tx, req, id, 'receipt.refund', { number: r.number, total: r.total }, true)
+      await log(tx, req, id, 'receipt.refund', { number: r.number, total: r.total, ...okay }, true)
       return fullReceipt(tx, tenantId, id)
     })
   })
@@ -1272,8 +1346,13 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       await loadOpen(tx, req, id)
       const patch = body.kind === 'none' ? { discountKind: null, discountValue: 0 } : { discountKind: body.kind, discountValue: body.value }
       await tx.update(receipts).set(patch).where(eq(receipts.id, id))
-      await log(tx, req, id, 'receipt.discount', body, body.kind === 'percent' && body.value >= 20)
       await recalc(tx, id)
+      if (body.kind === 'none') await log(tx, req, id, 'receipt.discount', body)
+      else {
+        const share = await discountShare(tx, id)
+        const okay = await approve(tx, req, { perm: 'receipt.discount', percent: Math.max(share, await totalShare(tx, id)) })
+        await log(tx, req, id, 'receipt.discount', { ...body, share, ...okay }, share >= 20)
+      }
       return fullReceipt(tx, req.auth.tenantId, id)
     })
   })
@@ -1317,6 +1396,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
    */
   app.post('/api/pos/receipts/:id/close-unpaid', pos, async (req) => {
     const { id } = idParam.parse(req.params)
+    need(req, 'receipt.pay')
     need(req, 'receipt.discount')
     const tenantId = req.auth.tenantId
     return db.transaction(async (tx) => {
@@ -1326,12 +1406,13 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       const [r] = await tx.select().from(receipts).where(eq(receipts.id, id))
       const live = await tx.select({ id: receiptItems.id }).from(receiptItems).where(and(eq(receiptItems.receiptId, id), isNull(receiptItems.voidedAt))).limit(1)
       if (!live.length) throw new HttpError(409, 'receipt_empty')
+      const okay = await approve(tx, req, { perm: 'receipt.discount', percent: 100, reason: true })
       // Вся сумма уходит в скидку: выручка по чеку — ноль, а в отчётах видно, сколько списано.
       await tx.update(receipts).set({ discountKind: 'percent', discountValue: 100 }).where(eq(receipts.id, id))
       await recalc(tx, id)
       await tx.update(receipts).set({ status: 'closed', closedAt: new Date(), suspicious: true }).where(eq(receipts.id, id))
       await adjustStockForReceipt(tx, id, -1)
-      await log(tx, req, id, 'receipt.close_unpaid', { total: r.total, number: r0.number }, true)
+      await log(tx, req, id, 'receipt.close_unpaid', { total: r.total, number: r0.number, ...okay }, true)
       return { receipt: await fullReceipt(tx, tenantId, id) }
     })
   })
@@ -1348,6 +1429,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
           .max(10),
       })
       .parse(req.body)
+    need(req, 'receipt.pay')
     const tenantId = req.auth.tenantId
     return db.transaction(async (tx) => {
       const r0 = await loadOpen(tx, req, id, true)
@@ -1357,6 +1439,14 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       const [r] = await tx.select().from(receipts).where(eq(receipts.id, id))
       const live = await tx.select({ id: receiptItems.id }).from(receiptItems).where(and(eq(receiptItems.receiptId, id), isNull(receiptItems.voidedAt))).limit(1)
       if (!live.length) throw new HttpError(409, 'receipt_empty')
+
+      // Скидку суммой могли разрешить на большой чек, а потом убрать из него позиции: доля выросла — спрашиваем снова.
+      let okay: Awaited<ReturnType<typeof approve>> = {}
+      if (r.discountKind === 'amount' && r.discountAmount > 0) {
+        const share = shareOf(r.discountAmount, r.subtotal)
+        const past = await tx.select({ data: auditLog.data }).from(auditLog).where(and(eq(auditLog.receiptId, id), eq(auditLog.action, 'receipt.discount')))
+        if (!past.some((p) => Number((p.data as Record<string, unknown>).share ?? 0) >= share)) okay = await approve(tx, req, { perm: 'receipt.discount', percent: share })
+      }
 
       const methods = await tx
         .select()
@@ -1390,13 +1480,15 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       const onBalance = rows.filter((p) => kindOf.get(p.methodId) === 'balance').reduce((s, p) => s + p.amount, 0)
       if (onBalance > 0) {
         if (!r.customerId) throw new HttpError(409, 'customer_required')
-        await customerOf(tx, tenantId, r.customerId, true)
+        const customer = await customerOf(tx, tenantId, r.customerId, true)
+        // Своими деньгами на счёте клиент платит всегда; уйти в минус — это долг, на него нужно право.
+        if (customer.balance < onBalance) need(req, 'receipt.debt')
         await addCustomerOperation(tx, req.auth, { customerId: r.customerId, kind: 'receipt', amount: -onBalance, receiptId: id, receiptNumber: r.number, shiftId: r.shiftId })
       }
       await tx.update(receipts).set({ status: 'closed', closedAt: new Date() }).where(eq(receipts.id, id))
       // Товары с учётом остатка списываются в момент оплаты.
       await adjustStockForReceipt(tx, id, -1)
-      await log(tx, req, id, 'receipt.pay', { total: r.total, paid, change, number: r0.number })
+      await log(tx, req, id, 'receipt.pay', { total: r.total, paid, change, number: r0.number, ...okay })
       return { receipt: await fullReceipt(tx, tenantId, id), change }
     })
   })

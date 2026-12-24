@@ -189,7 +189,7 @@ try {
   const pays = await Promise.all(
     kassas.map(async (k, i) => {
       const full = await lan('GET', `/pos/receipts/${opened[i].id}`, null, k.token)
-      return lan('POST', `/pos/receipts/${opened[i].id}/pay`, { payments: [{ methodId: cash, amount: full.total }] }, k.token)
+      return lan('POST', `/pos/receipts/${opened[i].id}/pay`, { payments: [{ methodId: cash, amount: full.total }] }, i < 2 ? k.token : k1.token) // официант оплату не принимает — за него кассир
     }),
   )
   ok('offline: 4 kassas paid their receipts at the same moment', pays.every((p) => p.s === 200), pays.map((p) => p.s).join(','))

@@ -134,6 +134,13 @@
       "when": 1797929077223,
       "tag": "0018_customer_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798077056205,
+      "tag": "0019_theft_protection",
+      "breakpoints": true
     }
   ]
 }

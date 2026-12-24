@@ -71,6 +71,8 @@ export const roles = pgTable('roles', {
   panelAccess: boolean('panel_access').notNull().default(false),
   terminalAccess: boolean('terminal_access').notNull().default(false),
   permissions: jsonb('permissions').$type<string[]>().notNull().default([]),
+  /** Лимит скидки, %: больше — только с ПИН-кодом администратора или владельца */
+  maxDiscount: integer('max_discount').notNull().default(100),
   createdAt: createdAt(),
 })
 
@@ -322,6 +324,8 @@ export const customerOperations = pgTable(
   (t) => [index('customer_ops_customer_idx').on(t.customerId, t.createdAt), index('customer_ops_tenant_idx').on(t.tenantId, t.createdAt), index('customer_ops_receipt_idx').on(t.receiptId)],
 )
 
+export type CountedMethod = { methodId: string; name: { uz: string; ru: string }; expected: number; counted: number | null }
+
 export const shifts = pgTable(
   'shifts',
   {
@@ -342,6 +346,8 @@ export const shifts = pgTable(
     expectedCash: bigint('expected_cash', { mode: 'number' }),
     /** Сколько насчитал кассир */
     countedCash: bigint('counted_cash', { mode: 'number' }),
+    /** Сверка карты и других безналичных: сколько по программе и сколько по чеку терминала */
+    countedMethods: jsonb('counted_methods').$type<CountedMethod[]>(),
   },
   (t) => [index('shifts_branch_idx').on(t.branchId, t.openedAt)],
 )

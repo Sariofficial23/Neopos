@@ -12,6 +12,8 @@ const roleBody = z.object({
   panelAccess: z.boolean(),
   terminalAccess: z.boolean(),
   permissions: z.array(z.string()).max(100),
+  /** Не прислано — не меняется */
+  maxDiscount: z.number().int().min(0).max(100).optional(),
 })
 
 const staffBody = z.object({

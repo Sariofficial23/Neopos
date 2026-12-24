@@ -62,7 +62,7 @@ ok('payment takes 3 from stock', (await stockOf(cola.id)).stock === 17000)
 const rep = await j('GET', `/reports/summary?from=${new Date(Date.now() - 86400000).toISOString().slice(0, 10)}&to=${new Date(Date.now() + 86400000).toISOString().slice(0, 10)}`, null, panel)
 const line = rep.byProduct.find((x) => x.productId === cola.id)
 ok('report uses the average cost for profit', line && line.cost === 21000, `cost=${line?.cost}`)
-ok('refund puts the goods back', (await j('POST', `/pos/receipts/${r.id}/refund`, null, admin)).s === 200 && (await stockOf(cola.id)).stock === 20000)
+ok('refund puts the goods back', (await j('POST', `/pos/receipts/${r.id}/refund`, { reason: 'test' }, admin)).s === 200 && (await stockOf(cola.id)).stock === 20000)
 
 // Удаление прихода
 ok('delete supply reduces stock, keeps cost', (await j('DELETE', '/supplies/' + s2.id, null, panel)).ok === true && (await stockOf(cola.id)).stock === 10000 && (await stockOf(cola.id)).cost === 7000)

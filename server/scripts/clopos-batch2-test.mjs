@@ -55,15 +55,15 @@ ok('history lists open and send', hist.list?.some((h) => h.action === 'receipt.o
 ok('waiter cannot read a foreign receipt history', (await j('GET', `/pos/receipts/${id}/history`, null, waiter)).s === 403)
 
 // Открыть чек ещё раз
-ok('open receipt cannot be reopened', (await j('POST', `/pos/receipts/${id}/reopen`, null, admin)).error === 'receipt_not_closed')
+ok('open receipt cannot be reopened', (await j('POST', `/pos/receipts/${id}/reopen`, { reason: 'test' }, admin)).error === 'receipt_not_closed')
 const before = (await j('GET', '/pos/shift', null, admin)).summary
 await j('POST', `/pos/receipts/${id}/pay`, { payments: [{ methodId: cash, amount: r.total }] }, admin)
-ok('waiter cannot reopen', (await j('POST', `/pos/receipts/${id}/reopen`, null, waiter)).s === 403)
+ok('waiter cannot reopen', (await j('POST', `/pos/receipts/${id}/reopen`, { reason: 'test' }, waiter)).s === 403)
 // Пока чек закрыт, за его стол сел другой гость
 const squatter = await j('POST', '/pos/receipts', { tableId: free[0].id }, admin)
-ok('cannot reopen onto a taken table', (await j('POST', `/pos/receipts/${id}/reopen`, null, admin)).error === 'table_taken')
+ok('cannot reopen onto a taken table', (await j('POST', `/pos/receipts/${id}/reopen`, { reason: 'test' }, admin)).error === 'table_taken')
 await j('DELETE', '/pos/receipts/' + squatter.id, null, admin)
-const again = await j('POST', `/pos/receipts/${id}/reopen`, null, admin)
+const again = await j('POST', `/pos/receipts/${id}/reopen`, { reason: 'test' }, admin)
 ok('reopen', again.s === 200 && again.status === 'open' && again.payments.length === 0 && again.items.length === 1)
 const after = (await j('GET', '/pos/shift', null, admin)).summary
 ok('reopen takes the payment back out', after.expectedCash === before.expectedCash && after.revenue === before.revenue)

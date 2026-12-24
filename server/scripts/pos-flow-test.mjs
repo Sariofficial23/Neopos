@@ -90,10 +90,10 @@ r = await j('POST', `/pos/receipts/${id}/items/${r.items[1].id}/void`, { reasonI
 ok('admin voids sent item', r.subtotal === 76000 && r.suspicious === true, `subtotal=${r.subtotal}`)
 r = await j('POST', `/pos/receipts/${id}/discount`, { kind: 'percent', value: 10 }, admin)
 ok('discount 10% then service 10%', r.discountAmount === 7600 && r.serviceAmount === 6840 && r.total === 75240, `total=${r.total}`)
-ok('underpay -> 409', (await j('POST', `/pos/receipts/${id}/pay`, { payments: [{ methodId: cash, amount: 1000 }] }, waiter)).error === 'not_enough_paid')
-ok('card overpay -> 409', (await j('POST', `/pos/receipts/${id}/pay`, { payments: [{ methodId: card, amount: 80000 }] }, waiter)).error === 'overpaid_non_cash')
+ok('underpay -> 409', (await j('POST', `/pos/receipts/${id}/pay`, { payments: [{ methodId: cash, amount: 1000 }] }, admin)).error === 'not_enough_paid')
+ok('card overpay -> 409', (await j('POST', `/pos/receipts/${id}/pay`, { payments: [{ methodId: card, amount: 80000 }] }, admin)).error === 'overpaid_non_cash')
 ok('close shift with open receipt -> 409', (await j('POST', '/pos/shift/close', { countedCash: 0 }, admin)).error === 'open_receipts')
-const pay = await j('POST', `/pos/receipts/${id}/pay`, { payments: [{ methodId: card, amount: 40000 }, { methodId: cash, amount: 50000 }] }, waiter)
+const pay = await j('POST', `/pos/receipts/${id}/pay`, { payments: [{ methodId: card, amount: 40000 }, { methodId: cash, amount: 50000 }] }, admin)
 ok('split payment with change', pay.s === 200 && pay.change === 14760 && pay.receipt.status === 'closed', `change=${pay.change}`)
 ok('paid receipt is locked', (await j('POST', `/pos/receipts/${id}/items`, { productId: P('Osh') }, waiter)).error === 'receipt_closed')
 

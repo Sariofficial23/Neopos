@@ -41,6 +41,7 @@ try {
   // Старая версия панели не присылает новые поля — значения не должны сброситься
   const asks = async (v) => (await set({ askGuests: v })).askGuests === v && (await j('GET', '/pos/bootstrap', null, admin)).askGuests === v
   ok('guest question switches on and off, kassa sees it', (await asks(true)) && (await asks(false)))
+  await set({ dayStartHour: 0, autoLogoutMinutes: 0 })
   const { dayStartHour: _d, autoLogoutMinutes: _a, ...oldBody } = initial
   await j('PATCH', '/settings', oldBody, owner)
   const kept = await j('GET', '/settings', null, owner)

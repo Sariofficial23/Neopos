@@ -1,6 +1,6 @@
 // Проверка процента обслуживания у столов. Запуск: node server/scripts/service-percent-test.mjs <логин> <пароль>
 // Нужен сотрудник с ПИН 2222 и правом открывать смену (создаёт pos-flow-test.mjs).
-const B='http://127.0.0.1:4000/api';const [login,password]=process.argv.slice(2)
+const B=process.env.API??'http://127.0.0.1:4000/api';const [login,password]=process.argv.slice(2)
 const j=async(m,p,b,t)=>{const r=await fetch(B+p,{method:m,headers:{...(b?{'Content-Type':'application/json'}:{}),...(t?{Authorization:'Bearer '+t}:{})},body:b?JSON.stringify(b):undefined});const d=await r.json().catch(()=>({}));return Array.isArray(d)?{s:r.status,list:d}:{s:r.status,...d}}
 const ok=(n,c,e='')=>console.log((c?'PASS':'FAIL')+'  '+n+(e?'  '+e:''))
 const {token:T}=await j('POST','/auth/login',{login,password})

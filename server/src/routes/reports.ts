@@ -6,7 +6,7 @@ import { HttpError, makeAuthGuards } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
 import { aiConfigured, writeSummary } from '../ai.js'
 import { writeDigest } from '../digest.js'
-import { dayStartOf } from './settings.js'
+import { blindCloseOf, dayStartOf } from './settings.js'
 
 const { receipts, receiptItems, payments, paymentMethods, saleTypes, users, tables, products, categories, reasons, auditLog, shifts } =
   schema
@@ -250,13 +250,17 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
 
   // ───────────── Отчёт на кассе: с даты-времени по дату-время или по смене ─────────────
 
-  const canKassaReport = (req: { auth: { role: { permissions: string[] } } }) => {
+  const canKassaReport = async (req: { auth: { tenantId: string; role: { permissions: string[] } } }) => {
     const p = req.auth.role.permissions
-    if (!p.includes('reports.view') && !p.includes('shift.open_close')) throw new HttpError(403, 'no_permission')
+    if (p.includes('reports.view')) return
+    if (!p.includes('shift.open_close')) throw new HttpError(403, 'no_permission')
+    // Смену закрывают вслепую — значит, и отчёт с выручкой кассиру не показываем.
+    const [t] = await db.select({ settings: schema.tenants.settings }).from(schema.tenants).where(eq(schema.tenants.id, req.auth.tenantId))
+    if (blindCloseOf(t?.settings)) throw new HttpError(403, 'no_permission')
   }
 
   app.get('/api/pos/report', { preHandler: requirePos }, async (req) => {
-    canKassaReport(req)
+    await canKassaReport(req)
     const q = z
       .object({ from: z.string().datetime({ offset: true }).optional(), to: z.string().datetime({ offset: true }).optional(), shiftId: z.string().uuid().optional() })
       .parse(req.query)
@@ -278,7 +282,7 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
 
   // Последние смены для выбора в отчёте
   app.get('/api/pos/report/shifts', { preHandler: requirePos }, async (req) => {
-    canKassaReport(req)
+    await canKassaReport(req)
     return db
       .select({ id: shifts.id, number: shifts.number, openedAt: shifts.openedAt, closedAt: shifts.closedAt })
       .from(shifts)
@@ -303,6 +307,7 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
         openingCash: shifts.openingCash,
         expectedCash: shifts.expectedCash,
         countedCash: shifts.countedCash,
+        countedMethods: shifts.countedMethods,
       })
       .from(shifts)
       .innerJoin(opener, eq(opener.id, shifts.openedBy))
@@ -442,15 +447,17 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
       .where(and(eq(receipts.tenantId, tenantId), eq(receipts.status, 'closed'), gte(receipts.closedAt, start), lt(receipts.closedAt, end)))
       .groupBy(receipts.waiterId)
 
-    type Kind = 'void_after_bill' | 'void' | 'refund' | 'reopen' | 'price_down' | 'discount' | 'comp' | 'unlock' | 'cash_diff' | 'cancel' | 'unpaid' | 'service_down'
+    type Kind = 'void_after_bill' | 'void' | 'refund' | 'reopen' | 'price_down' | 'discount' | 'comp' | 'unlock' | 'cash_diff' | 'card_diff' | 'cancel' | 'unpaid' | 'service_down'
     /** Вес случая: чем опаснее действие, тем больше. */
-    const WEIGHT: Record<Kind, number> = { void_after_bill: 5, cash_diff: 5, refund: 4, reopen: 4, price_down: 3, discount: 3, comp: 2, unlock: 2, void: 1, cancel: 0, unpaid: 4, service_down: 2 }
+    const WEIGHT: Record<Kind, number> = { void_after_bill: 5, cash_diff: 5, card_diff: 5, refund: 4, reopen: 4, price_down: 3, discount: 3, comp: 2, unlock: 2, void: 1, cancel: 0, unpaid: 4, service_down: 2 }
     const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
     const cases: { id: string; kind: Kind; at: Date; userId: string | null; userName: string | null; receiptId: string | null; receiptNumber: number | null; tableName: string | null; amount: number; data: Record<string, unknown> }[] = []
     /** Когда по чеку впервые напечатали счёт гостю: удаление после этого — самый частый способ «уменьшить» чек. */
     const billedAt = new Map<string, Date>()
     for (const a of rows) {
       const d = (a.data ?? {}) as Record<string, unknown>
+      // Чек выделили из чека со счётом или присоединили такой: гость этот счёт уже видел.
+      if (d.billed === true && a.receiptId && !billedAt.has(a.receiptId)) billedAt.set(a.receiptId, a.createdAt)
       const add = (kind: Kind, amount = 0) =>
         cases.push({ id: a.id, kind, at: a.createdAt, userId: a.userId, userName: a.userName, receiptId: a.receiptId, receiptNumber: a.receiptNumber, tableName: a.tableName, amount, data: d })
       switch (a.action) {
@@ -493,13 +500,17 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
           break
         case 'shift.close':
           if (n(d.countedCash) !== n(d.expectedCash)) add('cash_diff', n(d.countedCash) - n(d.expectedCash))
+          if (Array.isArray(d.methods)) {
+            const off = (d.methods as { expected: number; counted: number | null }[]).filter((m) => m.counted !== null && m.counted !== m.expected)
+            if (off.length) add('card_diff', off.reduce((s, m) => s + Math.abs(n(m.counted) - n(m.expected)), 0))
+          }
           break
       }
     }
 
     const receiptsBy = new Map(closedBy.map((c) => [c.waiterId, c]))
     type Stat = { userId: string | null; name: string; receipts: number; revenue: number; counts: Record<Kind, number>; amounts: Record<Kind, number>; score: number }
-    const zero = (): Record<Kind, number> => ({ void_after_bill: 0, void: 0, refund: 0, reopen: 0, price_down: 0, discount: 0, comp: 0, unlock: 0, cash_diff: 0, cancel: 0, unpaid: 0, service_down: 0 })
+    const zero = (): Record<Kind, number> => ({ void_after_bill: 0, void: 0, refund: 0, reopen: 0, price_down: 0, discount: 0, comp: 0, unlock: 0, cash_diff: 0, card_diff: 0, cancel: 0, unpaid: 0, service_down: 0 })
     const stats = new Map<string, Stat>()
     for (const c of cases) {
       const key = c.userId ?? ''

@@ -17,6 +17,8 @@ export const PERMISSIONS = {
     'settings.edit',
   ],
   terminal: [
+    'receipt.pay',
+    'receipt.debt',
     'receipt.discount',
     'receipt.void_sent_item',
     'receipt.comp',

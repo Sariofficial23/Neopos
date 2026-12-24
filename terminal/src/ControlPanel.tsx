@@ -6,7 +6,7 @@ import { BackupDialog } from './Backup'
 import { ClientsDialog } from './Clients'
 import { DevicesDialog } from './Devices'
 import { LocalNetDialog } from './LocalNet'
-import { Dialog } from './Dialogs'
+import { Dialog, ShiftDialog } from './Dialogs'
 import { ON_MAIN } from './offline'
 import { ReceiptsScreen } from './Receipts'
 import { ReportDialog } from './Report'
@@ -97,7 +97,7 @@ export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; on
         <div className="cp-grid">
           <Tile icon="menu" tone="#925d30" label={t('dishMenu')} onClick={() => setPanel('menu')} />
           <Tile icon="archive" tone="#4d6691" label={t('receiptsTitle')} onClick={() => setPanel('receipts')} />
-          {(cashier || can('reports.view')) && <Tile icon="report" tone="#5b45e0" label={t('cpReport')} onClick={() => setPanel('report')} />}
+          {(cashier || can('reports.view')) && <Tile icon="report" tone="#5b45e0" label={t(boot.blindClose ? 'closeShift' : 'cpReport')} onClick={() => setPanel('report')} />}
           {can('shift.cash_movement') && <Tile icon="cash" tone="#22b866" label={t('cpCash')} onClick={() => setPanel('cash')} />}
           {(cashier || can('shift.cash_movement') || can('customers.view')) && <Tile icon="clients" tone="#e0457b" label={t('clients')} onClick={() => setPanel('clients')} />}
           {(cashier || can('receipt.see_all')) && <Tile icon="archive" tone="#ff9f0a" label={t('cpArchive')} onClick={() => setPanel('archive')} />}
@@ -126,7 +126,8 @@ export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; on
           </div>
         </Dialog>
       )}
-      {panel === 'report' && <ReportDialog onClose={() => setPanel(null)} />}
+      {/* Смену закрывают вслепую: отчёт с выручкой кассиру не показываем, только закрытие смены */}
+      {panel === 'report' && (boot.blindClose ? <ShiftDialog onClose={() => setPanel(null)} /> : <ReportDialog onClose={() => setPanel(null)} />)}
       {panel === 'cash' && <CashDialog onClose={() => setPanel(null)} />}
 
       {panel === 'clients' && <ClientsDialog onClose={() => setPanel(null)} />}

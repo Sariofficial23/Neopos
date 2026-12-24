@@ -274,6 +274,13 @@ export function ReceiptsPage() {
                         {h.suspicious && <span className="mr-1 text-amber-600">⚠</span>}
                         {t(key) || h.action}
                         {h.action === 'item.void' && h.data.name ? ` — ${(h.data.name as L10n)[lang]}` : ''}
+                        {typeof h.data.reason === 'string' && <span className="text-slate-500"> · {h.data.reason}</span>}
+                        {typeof h.data.approvedBy === 'string' && (
+                          <span className="text-slate-500">
+                            {' '}
+                            · {t('approvedBy')}: {h.data.approvedBy}
+                          </span>
+                        )}
                       </span>
                       <span className="shrink-0 text-slate-500">{h.userName ?? ''}</span>
                     </li>

@@ -998,6 +998,100 @@ async function smokeWaiter(js, until, shot) {
   return r
 }
 
+/**
+ * Защита от воровства: официант не видит оплату, кассир возвращает чек только с ПИН-кодом администратора,
+ * закрывает смену вслепую; в бэк-офисе есть выключатели.
+ */
+async function smokeGuard(js, until, shot) {
+  const r = {}
+  const pin = async (code) => {
+    for (let i = 0; i < 4 && !(await js(win, "!!document.querySelector('.cp-tile')")); i++) {
+      await js(win, "document.querySelector('header button.ico').click()")
+      await sleep(400)
+    }
+    await until(win, "!!document.querySelector('.cp-bottom .cp-tile')")
+    await js(win, "document.querySelector('.cp-bottom .cp-tile:nth-child(2)').click()")
+    await until(win, "!!document.querySelector('.pin-pad')")
+    await js(win, `for (const d of '${code}') [...document.querySelectorAll('.pin-pad button')].find((b) => b.textContent.trim() === d).click()`)
+    await until(win, "!!document.querySelector('header button.ico') && !document.querySelector('.pin-pad')")
+    if (!(await js(win, "!!document.querySelector('.cp-tile')"))) await js(win, "document.querySelector('header button.ico').click()")
+    await until(win, "!!document.querySelector('.cp-tile')")
+  }
+  const button = (text) => `[...document.querySelectorAll('button')].find((b) => b.textContent.includes('${text}'))`
+  const click = async (text) => {
+    await until(win, `!!${button(text)}`)
+    await js(win, `${button(text)}.click()`)
+  }
+  const type = (sel, i, v) =>
+    js(win, `(() => { const el = document.querySelectorAll('${sel}')[${i}]; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '${v}'); el.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  // Кассир со всеми правами на кассе, но без бэк-офиса; один оплаченный чек и один открытый у официанта.
+  r.ready = await js(
+    panelWin,
+    `(async () => {
+      const call = (m, p, body, token) => fetch('/api' + p, { method: m, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), Authorization: 'Bearer ' + (token ?? localStorage.getItem('neopos.token')) }, body: body ? JSON.stringify(body) : undefined }).then((x) => x.json())
+      const role = (await call('GET', '/roles')).find((x) => !x.panelAccess && x.permissions.includes('shift.open_close'))
+      await call('PATCH', '/roles/' + role.id, { name: role.name, panelAccess: false, terminalAccess: true, maxDiscount: 10, permissions: [...role.permissions, 'receipt.refund', 'receipt.reopen', 'receipt.discount'] })
+      return !!(await call('POST', '/staff', { name: 'Кассир Проба', roleId: role.id, pin: '3333', lang: 'ru' })).id
+    })()`,
+  )
+  const api = (body) => js(win, `(async () => { const call = (m, p, b) => fetch('/api/pos' + p, { method: m, headers: { ...(b ? { 'Content-Type': 'application/json' } : {}), Authorization: 'Bearer ' + sessionStorage.getItem('neopos.pos.session') }, body: b ? JSON.stringify(b) : undefined }).then((x) => x.json()); ${body} })()`)
+  await pin('1111')
+  r.waiterReceipt = await api("const boot = await call('GET', '/bootstrap'); const c = await call('POST', '/receipts', {}); await call('POST', '/receipts/' + c.id + '/items', { productId: boot.products[0].id, qty: 2000 }); return !!c.id")
+  await click('Cheklar')
+  await until(win, "!!document.querySelector('.rc-row')")
+  await js(win, "document.querySelector('.rc-row').click()")
+  await until(win, "!!document.querySelector('.rc-detail .btn.send')")
+  await js(win, "document.querySelector('.rc-detail .btn.send').click()")
+  r.waiterNoPay = !!(await until(win, "!!document.querySelector('.order-work .btn.send') && !document.querySelector('.order-work .btn.close')"))
+  await shot(win, 'guard-1-waiter-order')
+  await pin('3333')
+  r.cashierPaid = await api("const boot = await call('GET', '/bootstrap'); const c = await call('POST', '/receipts', {}); const f = await call('POST', '/receipts/' + c.id + '/items', { productId: boot.products[0].id, qty: 1000 }); const p = await call('POST', '/receipts/' + c.id + '/pay', { payments: [{ methodId: boot.paymentMethods.find((m) => m.kind === 'cash').id, amount: f.total }] }); return boot.blindClose === true && !!p.receipt")
+  await shot(win, 'guard-2-cashier-menu')
+  r.blindTile = await js(win, "[...document.querySelectorAll('.cp-tile')].some((b) => b.textContent === 'Закрыть смену')")
+  await click('Чеки')
+  await sleep(600)
+  await js(win, "document.querySelectorAll('.rc .tabs button')[1].click()")
+  await sleep(800)
+  await shot(win, 'guard-3-closed')
+  await js(win, "document.querySelector('.rc-row').click()")
+  await sleep(600)
+  await click('Возврат')
+  r.asksReason = !!(await until(win, "!!document.querySelector('.approve .pin-pad')"))
+  await type('.approve input', 0, 'Гость отказался')
+  for (const d of '9999') await js(win, `[...document.querySelectorAll('.approve .pin-pad button')].find((b) => b.textContent.trim() === '${d}').click()`)
+  await shot(win, 'guard-4-approve')
+  await click('Подтвердить')
+  r.wrongPin = !!(await until(win, "document.querySelector('.approve .err')?.textContent.includes('Неверный')"))
+  for (const d of '4321') await js(win, `[...document.querySelectorAll('.approve .pin-pad button')].find((b) => b.textContent.trim() === '${d}').click()`)
+  await click('Подтвердить')
+  r.refunded = !!(await until(win, "!document.querySelector('.approve')"))
+  await sleep(600)
+  await shot(win, 'guard-5-refunded')
+  await pin('3333')
+  // Остальные чеки закрываем, чтобы увидеть саму форму пересчёта.
+  await api("const cash = (await call('GET', '/bootstrap')).paymentMethods.find((m) => m.kind === 'cash').id; for (const c of (await call('GET', '/receipts')).receipts) { const f = await call('GET', '/receipts/' + c.id); if (f.total) await call('POST', '/receipts/' + c.id + '/pay', { payments: [{ methodId: cash, amount: f.total }] }); else await call('DELETE', '/receipts/' + c.id) }")
+  await click('Закрыть смену')
+  r.blind = !!(await until(win, "document.querySelector('.dlg')?.innerText.includes('Расхождение увидит владелец')"))
+  r.noSums = await js(win, "!document.querySelector('.dlg').innerText.includes('Выручка')")
+  r.countsCard = (await js(win, "document.querySelectorAll('.dlg form input').length")) === 2
+  await shot(win, 'guard-6-blind-close')
+  await js(win, "document.querySelector('.dlg h2 button').click()")
+  await js(panelWin, "document.querySelector('aside nav a[href*=settings]').click()")
+  r.switches = !!(await until(panelWin, "document.body.innerText.includes('Закрытие смены вслепую')"))
+  await js(panelWin, "[...document.querySelectorAll('h2')].find((h) => h.textContent.includes('Защита')).scrollIntoView({ block: 'center' })")
+  await shot(panelWin, 'guard-7-settings')
+  await js(panelWin, "document.querySelector('aside nav a[href*=roles]').click()")
+  const row = "[...document.querySelectorAll('tbody tr')].find((x) => x.textContent.includes('Кассир'))"
+  await until(panelWin, `!!${row}?.querySelector('button')`)
+  await js(panelWin, `[...${row}.querySelectorAll('button')].at(-1).click()`)
+  r.limit = !!(await until(panelWin, "document.body.innerText.includes('Лимит скидки, %') && document.body.innerText.includes('Закрывать чек в долг')"))
+  await js(panelWin, "[...document.querySelectorAll('label')].find((l) => l.textContent.includes('Лимит скидки')).scrollIntoView({ block: 'center' })")
+  await shot(panelWin, 'guard-8-role')
+  await pin('4321')
+  r.ok = Object.values(r).every(Boolean)
+  return r
+}
+
 /** USB-принтер от кабеля до чека: появился в «Устройствах», пробная печать, настройка, чек, кабель вынули. */
 async function smokeUsb(js, until, shot) {
   const r = {}
@@ -1132,6 +1226,7 @@ async function smokeOffline() {
     out.usb = await smokeUsb(js, until, shot)
     out.receipt = await smokeReceipt(js, until, shot)
     out.waiter = await smokeWaiter(js, until, shot)
+    out.guard = await smokeGuard(js, until, shot)
     // Копия: в папку компьютера и на «флешку»; окно показывает обе.
     const flash = fs.mkdtempSync(path.join(os.tmpdir(), 'neopos-flash-'))
     saveBackup({ extra: flash })
@@ -1164,7 +1259,7 @@ async function smokeOffline() {
     await stopServer()
     fs.rmSync(flash, { recursive: true, force: true })
     out.blocked = (fs.readFileSync(path.join(app.getPath('userData'), 'local-server.log'), 'utf8').match(/^BLOCKED/gm) ?? []).length
-    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.guests.ok && out.usb.ok && out.waiter.ok && out.receipt.ok && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
+    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.guests.ok && out.usb.ok && out.waiter.ok && out.guard.ok && out.receipt.ok && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
   } catch (err) {
     out.ok = false
     out.error = String(err?.message || err)

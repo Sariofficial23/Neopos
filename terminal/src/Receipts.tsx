@@ -4,7 +4,7 @@ import { useApp } from './app'
 import { Dialog } from './Dialogs'
 import { guestReceipt, printSlips } from './print'
 
-type HistoryRow = { id: string; action: string; suspicious: boolean; createdAt: string; userName: string | null }
+type HistoryRow = { id: string; action: string; suspicious: boolean; createdAt: string; userName: string | null; data?: { reason?: unknown; approvedBy?: unknown } }
 
 /** Названия действий в истории чека. */
 const ACTIONS: Record<string, { uz: string; ru: string }> = {
@@ -21,6 +21,13 @@ const ACTIONS: Record<string, { uz: string; ru: string }> = {
   'receipt.move': { uz: 'Boshqa stolga ko‘chirildi', ru: 'Перенесён на другой стол' },
   'receipt.refund': { uz: 'Qaytarildi', ru: 'Возврат' },
   'receipt.reopen': { uz: 'Chek qayta ochildi', ru: 'Чек открыт ещё раз' },
+  'receipt.split': { uz: 'Hisob bo‘lindi', ru: 'Чек разделён' },
+  'receipt.merge': { uz: 'Cheklar birlashtirildi', ru: 'Чеки объединены' },
+  'receipt.sale_type': { uz: 'Sotuv turi o‘zgartirildi', ru: 'Изменён способ продажи' },
+  'receipt.waiter': { uz: 'Chek egasi o‘zgartirildi', ru: 'Изменён сотрудник' },
+  'receipt.lock': { uz: 'Chek bloklandi', ru: 'Чек заблокирован' },
+  'receipt.unlock': { uz: 'Blok olindi', ru: 'Блокировка снята' },
+  'item.discount': { uz: 'Taomga chegirma', ru: 'Скидка на товар' },
   'item.void': { uz: 'Pozitsiya o‘chirildi', ru: 'Удалена позиция' },
   'item.price': { uz: 'Narx o‘zgartirildi', ru: 'Изменена цена' },
   'item.comp': { uz: 'Mehmon qilindi (bepul)', ru: 'Угощение' },
@@ -59,7 +66,7 @@ export function ReceiptsScreen({
   onOpen: (r: Receipt) => void
   onBack: () => void
 }) {
-  const { boot, t, lang, fail, toast, can } = useApp()
+  const { boot, t, lang, fail, toast, can, guarded } = useApp()
   const [tab, setTab] = useState<'open' | 'closed'>(initialTab)
   const [loadedOpen, setLoadedOpen] = useState<OpenReceipt[]>([])
   const open = openFromHall ?? loadedOpen
@@ -121,9 +128,12 @@ export function ReceiptsScreen({
 
   /** «Открыть чек ещё раз»: чек снова открыт, оплата снята. */
   async function reopen(r: Receipt) {
-    if (!window.confirm(`№${r.number} · ${money(r.total)}\n\n${t('reopenConfirm')}`)) return
     try {
-      onOpen(await api<Receipt>(`/pos/receipts/${r.id}/reopen`, { method: 'POST' }))
+      const next = await guarded((extra) => api<Receipt>(`/pos/receipts/${r.id}/reopen`, { method: 'POST', body: extra }), {
+        title: `${t('reopenReceipt')} · №${r.number}`,
+        note: `${money(r.total)} ${t('sum')}. ${t('reopenConfirm')}`,
+      })
+      if (next) onOpen(next)
     } catch (err) {
       fail(err)
     }
@@ -131,9 +141,14 @@ export function ReceiptsScreen({
 
   /** Возврат закрытого чека: только с правом и после подтверждения. */
   async function refund(r: Receipt) {
-    if (!window.confirm(`№${r.number} · ${money(r.total)}\n\n${t('refundConfirm')}`)) return
     try {
-      setDetail(await api<Receipt>(`/pos/receipts/${r.id}/refund`, { method: 'POST' }))
+      const next = await guarded((extra) => api<Receipt>(`/pos/receipts/${r.id}/refund`, { method: 'POST', body: extra }), {
+        title: `${t('refund')} · №${r.number}`,
+        note: `${money(r.total)} ${t('sum')}. ${t('refundConfirm')}`,
+        reasonKind: 'refund',
+      })
+      if (!next) return
+      setDetail(next)
       loadClosed()
       toast(t('refund'))
     } catch (err) {
@@ -167,9 +182,12 @@ export function ReceiptsScreen({
             {t('rcClosed')}
             {closed ? ` · ${closed.length}` : ''}
           </button>
-          <span className="rc-sum num">
-            {t('rcTotal')}: {money(tab === 'open' ? openSum : closedSum)}
-          </span>
+          {/* При закрытии смены вслепую сумму закрытых чеков кассиру не показываем */}
+          {!(tab === 'closed' && boot.blindClose) && (
+            <span className="rc-sum num">
+              {t('rcTotal')}: {money(tab === 'open' ? openSum : closedSum)}
+            </span>
+          )}
         </div>
 
         <div className="rc-body">
@@ -313,7 +331,11 @@ export function ReceiptsScreen({
                 <span>
                   {h.suspicious ? '⚠ ' : ''}
                   {ACTIONS[h.action]?.[lang] ?? h.action}
-                  <small>{h.userName ?? '—'}</small>
+                  <small>
+                    {h.userName ?? '—'}
+                    {typeof h.data?.reason === 'string' ? ` · ${h.data.reason}` : ''}
+                    {typeof h.data?.approvedBy === 'string' ? ` · ${t('approvedBy')}: ${h.data.approvedBy}` : ''}
+                  </small>
                 </span>
               </div>
             ))}

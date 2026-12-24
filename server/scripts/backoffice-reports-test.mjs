@@ -85,7 +85,7 @@ ok('history: suspicious filter', sus.s === 200 && sus.rows.every((x) => x.suspic
 ok('history: waiter token -> 403', (await j('GET', `/reports/history?${range}`, null, waiter)).s === 403)
 
 // Вкладки «Чеков»
-await j('POST', `/pos/receipts/${r.id}/refund`, {}, admin)
+await j('POST', `/pos/receipts/${r.id}/refund`, { reason: 'test' }, admin)
 const refunded = await j('GET', `/receipts?${range}&status=refunded`, null, panel)
 const closedTab = await j('GET', `/receipts?${range}&status=closed`, null, panel)
 const wasRefunded = refunded.rows?.some((x) => x.id === r.id)

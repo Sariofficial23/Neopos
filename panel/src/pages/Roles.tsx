@@ -45,6 +45,7 @@ export function RolesPage() {
         panelAccess: draft.panelAccess,
         terminalAccess: draft.terminalAccess,
         permissions: draft.permissions,
+        maxDiscount: draft.maxDiscount,
       }
       if (draft.id) await api(`/roles/${draft.id}`, { method: 'PATCH', body })
       else await api('/roles', { method: 'POST', body })
@@ -115,7 +116,7 @@ export function RolesPage() {
             className="btn btn-primary"
             onClick={() => {
               setError(null)
-              setDraft({ name: '', isOwner: false, panelAccess: false, terminalAccess: true, permissions: [] })
+              setDraft({ name: '', isOwner: false, panelAccess: false, terminalAccess: true, permissions: [], maxDiscount: 20 })
             }}
           >
             + {t('addRole')}
@@ -208,6 +209,16 @@ export function RolesPage() {
                 </div>
                 {permGroup(t('permsPanel'), perms.panel, draft.panelAccess)}
                 {permGroup(t('permsTerminal'), perms.terminal, draft.terminalAccess)}
+                {draft.terminalAccess && ['receipt.discount', 'receipt.change_price'].some((p) => draft.permissions.includes(p)) && (
+                  <Field label={t('maxDiscount')} hint={t('maxDiscountHint')}>
+                    <input
+                      className="input max-w-40"
+                      inputMode="numeric"
+                      value={String(draft.maxDiscount)}
+                      onChange={(e) => setDraft({ ...draft, maxDiscount: Math.min(100, Number(e.target.value.replace(/[^0-9]/g, '')) || 0) })}
+                    />
+                  </Field>
+                )}
               </>
             )}
             <ErrorNote text={error} />

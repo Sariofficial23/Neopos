@@ -66,8 +66,9 @@ try {
   ok('... also when the address is written differently', encoded.status === 403 || encoded.status === 404, String(encoded.status))
   const { token: panel } = await main('POST', '/auth/login', cred)
   const roles = (await main('GET', '/roles', null, panel)).list
-  const waiterRole = roles.find((r) => !r.isOwner && !r.panelAccess && r.permissions.length === 0)
-  await main('POST', '/staff', { name: 'Waiter', roleId: waiterRole.id, pin: '1111' }, panel)
+  // Оплату на терминале принимает тот, у кого есть это право: по умолчанию кассир.
+  const cashierRole = roles.find((r) => !r.isOwner && !r.panelAccess && r.permissions.includes('receipt.pay'))
+  await main('POST', '/staff', { name: 'Cashier', roleId: cashierRole.id, pin: '1111' }, panel)
   for (const [uz, ru, price] of [['Osh', 'Плов', 38000], ['Choy', 'Чай', 5000]]) await main('POST', '/products', { name: { uz, ru }, price }, panel)
   for (let i = 1; i <= 4; i++) await main('POST', '/terminals', { name: `Terminal ${i}`, password: `100${i}` }, panel)
   const owner = (await main('POST', '/pos/pin', { pin: '4321' }, deviceToken)).token

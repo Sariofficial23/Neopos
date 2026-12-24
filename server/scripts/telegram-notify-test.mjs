@@ -85,7 +85,7 @@ try {
   const unpaid = async () => {
     let r = await j('POST', '/pos/receipts', { saleTypeId: takeaway.id }, admin)
     r = await j('POST', `/pos/receipts/${r.id}/items`, { productId: prod.id, qty: 2000 }, admin)
-    await j('POST', `/pos/receipts/${r.id}/close-unpaid`, null, admin)
+    await j('POST', `/pos/receipts/${r.id}/close-unpaid`, { reason: 'test' }, admin)
     return r
   }
 

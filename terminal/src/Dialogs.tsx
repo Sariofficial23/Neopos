@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { api, money, type Receipt, type ShiftSummary } from './api'
+import { api, money, type Receipt, type ShiftClosing, type ShiftSummary } from './api'
 import { useApp } from './app'
 import type { Key } from './i18n'
 import { desktop, printSlips, shiftReport } from './print'
@@ -191,24 +191,40 @@ export function PayDialog({
   )
 }
 
-/** Закрытие смены: итоги и пересчёт наличных. */
+/**
+ * Закрытие смены: пересчёт наличных и сверка карты с чеком банковского терминала.
+ * Вслепую (boot.blindClose) кассир не видит, сколько должно быть, — разницу увидит владелец.
+ */
 export function ShiftDialog({ onClose }: { onClose: () => void }) {
   const { t, lang, boot, can, fail, logout, toast } = useApp()
   const [summary, setSummary] = useState<ShiftSummary | null>(null)
+  const [closing, setClosing] = useState<ShiftClosing | null>(null)
   const [counted, setCounted] = useState('')
+  const [methods, setMethods] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    api<{ summary: ShiftSummary | null }>('/pos/shift')
-      .then((r) => setSummary(r.summary))
+    api<{ summary: ShiftSummary | null; closing?: ShiftClosing }>('/pos/shift')
+      .then((r) => {
+        setSummary(r.summary)
+        setClosing(r.closing ?? { openReceipts: r.summary?.openReceipts ?? 0, methods: [] })
+      })
       .catch(fail)
   }, [fail])
 
   async function close(e: FormEvent) {
     e.preventDefault()
+    // Разницу ему не покажут, поэтому перед закрытием даём перечитать свои цифры.
+    if (!summary) {
+      const lines = [`${t('blindCash')}: ${money(Number(counted) || 0)}`, ...(closing?.methods ?? []).map((m) => `${m.name[lang]}: ${money(Number(methods[m.methodId]) || 0)}`)]
+      if (!window.confirm(`${t('blindConfirm')}\n\n${lines.join('\n')}`)) return
+    }
     setBusy(true)
     try {
-      await api('/pos/shift/close', { method: 'POST', body: { countedCash: Number(counted) || 0 } })
+      await api('/pos/shift/close', {
+        method: 'POST',
+        body: { countedCash: Number(counted) || 0, counted: (closing?.methods ?? []).map((m) => ({ methodId: m.methodId, amount: Number(methods[m.methodId]) || 0 })) },
+      })
       logout()
     } catch (err) {
       fail(err)
@@ -221,10 +237,13 @@ export function ShiftDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog title={`${t('shift')} №${boot.shift?.number ?? ''}`} onClose={onClose}>
-      {!summary ? (
+      {!closing ? (
         <div className="muted">{t('loading')}</div>
       ) : (
         <form onSubmit={close} style={{ display: 'grid', gap: 12 }}>
+          {!summary && <div className="muted" style={{ marginTop: -6, fontSize: 13 }}>{t('blindHint')}</div>}
+          {summary && (
+          <>
           <div>
             <div className="kv">
               <span>{t('shiftReceipts')}</span>
@@ -273,14 +292,16 @@ export function ShiftDialog({ onClose }: { onClose: () => void }) {
           >
             🖨 {t('printReport')}
           </button>
+          </>
+          )}
           {can('shift.open_close') &&
-            (summary.openReceipts > 0 ? (
+            (closing.openReceipts > 0 ? (
               <div className="err">{t('hasOpenReceipts')}</div>
             ) : (
               <>
                 <label className="field">
                   <span>
-                    {t('countedCash')}, {t('sum')}
+                    {t(summary ? 'countedCash' : 'blindCash')}, {t('sum')}
                   </span>
                   <input
                     className="input num"
@@ -290,9 +311,26 @@ export function ShiftDialog({ onClose }: { onClose: () => void }) {
                     onChange={(e) => setCounted(digits(e.target.value))}
                   />
                 </label>
-                <div className={`change num ${diff === 0 ? 'ok' : 'need'}`}>
-                  {diff === null ? '' : `${t('difference')}: ${diff > 0 ? '+' : ''}${money(diff)}`}
-                </div>
+                {diff !== null && (
+                  <div className={`change num ${diff === 0 ? 'ok' : 'need'}`}>
+                    {t('difference')}: {diff > 0 ? '+' : ''}
+                    {money(diff)}
+                  </div>
+                )}
+                {closing.methods.map((m) => (
+                  <label className="field" key={m.methodId}>
+                    <span>
+                      {m.name[lang]}: {t('countedMethod')}, {t('sum')}
+                    </span>
+                    <input
+                      className="input num"
+                      inputMode="numeric"
+                      required
+                      value={methods[m.methodId] ?? ''}
+                      onChange={(e) => setMethods((v) => ({ ...v, [m.methodId]: digits(e.target.value) }))}
+                    />
+                  </label>
+                ))}
                 <button className="btn danger wide" disabled={busy}>
                   {t('closeShift')}
                 </button>

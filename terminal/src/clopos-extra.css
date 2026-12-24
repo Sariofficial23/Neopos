@@ -44,3 +44,14 @@
 .card.setup > .btn.plain { grid-column: auto; min-width: 0; }
 .card.setup > .field > .input { width: 100%; }
 @media (max-width: 560px) { .card.setup { grid-template-columns: minmax(0, 1fr); } }
+
+/* Подтверждение администратором: поверх любого окна кассы */
+.approve > .veil { z-index: 60; }
+.approve .dlg { gap: 10px; }
+.approve-note { margin-top: -6px; font-size: 13px; }
+.approve .field .quick { margin-bottom: 8px; }
+.approve .field .quick button { flex: 0 1 auto; padding: 0 12px; }
+.approve-pin { display: grid; justify-items: center; gap: 8px; }
+.approve-pin .pin-pad { width: 100%; justify-content: center; gap: 6px; }
+.approve-pin .pin-pad button { height: 50px; font-size: 22px; }
+.foot.solo { grid-template-columns: 1fr; }

@@ -46,6 +46,7 @@ type ShiftRow = {
   openingCash: number
   expectedCash: number | null
   countedCash: number | null
+  countedMethods: { methodId: string; name: L10n; expected: number; counted: number | null }[] | null
   receipts: number
   revenue: number
 }
@@ -410,8 +411,10 @@ export function ReportsPage() {
                 <tbody className="divide-y divide-slate-100">
                   {shifts.map((s) => {
                     const diff = s.countedCash != null && s.expectedCash != null ? s.countedCash - s.expectedCash : null
+                    // Сверка карты и переводов: показываем только то, что не сошлось.
+                    const off = (s.countedMethods ?? []).filter((m) => m.counted !== null && m.counted !== m.expected)
                     return (
-                      <tr key={s.id} className={diff ? 'bg-amber-50' : ''}>
+                      <tr key={s.id} className={diff || off.length ? 'bg-amber-50' : ''}>
                         <td className="px-4 py-3 font-medium tabular-nums">№{s.number}</td>
                         <td className="px-4 py-3 tabular-nums text-slate-600">
                           {dateTime(s.openedAt)}
@@ -427,6 +430,12 @@ export function ReportsPage() {
                         <td className="px-4 py-3 text-right tabular-nums">{s.countedCash != null ? money(s.countedCash) : '—'}</td>
                         <td className={`px-4 py-3 text-right font-medium tabular-nums ${diff ? 'text-amber-700' : ''}`}>
                           {diff == null ? '—' : `${diff > 0 ? '+' : ''}${money(diff)}`}
+                          {off.map((m) => (
+                            <div key={m.methodId} className="text-xs text-amber-700">
+                              {m.name[lang]}: {m.counted! > m.expected ? '+' : ''}
+                              {money(m.counted! - m.expected)}
+                            </div>
+                          ))}
                         </td>
                       </tr>
                     )

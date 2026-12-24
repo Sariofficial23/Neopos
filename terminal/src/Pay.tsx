@@ -19,8 +19,9 @@ export function PayScreen({
   onBack: () => void
   onPaid: (change: number, closed: Receipt, printReceipt: boolean, unpaid?: boolean) => void
 }) {
-  const { t, lang, boot, fail, can } = useApp()
-  const methods = boot.paymentMethods
+  const { t, lang, boot, fail, can, guarded, approving } = useApp()
+  // «Баланс клиента»: в долг — только с правом; без него — если у клиента на счёте есть деньги.
+  const methods = boot.paymentMethods.filter((m) => m.kind !== 'balance' || can('receipt.debt') || (receipt.customer?.balance ?? 0) > 0)
   const total = receipt.total
   const cash = methods.find((m) => m.kind === 'cash')
   const first = cash ?? methods[0]
@@ -85,8 +86,12 @@ export function PayScreen({
     setBusy(true)
     try {
       const payments = methods.map((m) => ({ methodId: m.id, amount: value(m.id) })).filter((p) => p.amount > 0)
-      const res = await api<{ change: number; receipt: Receipt }>(`/pos/receipts/${receipt.id}/pay`, { method: 'POST', body: { payments } })
-      onPaid(res.change, res.receipt, printIt)
+      const res = await guarded((extra) => api<{ change: number; receipt: Receipt }>(`/pos/receipts/${receipt.id}/pay`, { method: 'POST', body: { payments, ...extra } }), {
+        title: t('approveTitle'),
+        note: t('approveDiscount'),
+        reasonKind: 'comp',
+      })
+      if (res) onPaid(res.change, res.receipt, printIt)
     } catch (err) {
       fail(err)
     } finally {
@@ -94,13 +99,17 @@ export function PayScreen({
     }
   }
 
-  /** «Закрыть без оплаты»: только с правом на скидку и после подтверждения. */
+  /** «Закрыть без оплаты»: только с правом на скидку; причина обязательна, она же — подтверждение. */
   async function closeUnpaid() {
-    if (busy || !window.confirm(t('closeUnpaidConfirm'))) return
+    if (busy) return
     setBusy(true)
     try {
-      const res = await api<{ receipt: Receipt }>(`/pos/receipts/${receipt.id}/close-unpaid`, { method: 'POST' })
-      onPaid(0, res.receipt, printIt, true)
+      const res = await guarded((extra) => api<{ receipt: Receipt }>(`/pos/receipts/${receipt.id}/close-unpaid`, { method: 'POST', body: extra }), {
+        title: t('closeUnpaid'),
+        note: t('closeUnpaidConfirm'),
+        reasonKind: 'comp',
+      })
+      if (res) onPaid(0, res.receipt, printIt, true)
     } catch (err) {
       fail(err)
     } finally {
@@ -112,7 +121,7 @@ export function PayScreen({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Пока открыто окно клиентов, цифры печатают в нём, а не в сумме.
-      if (clients) return
+      if (clients || approving) return
       if (/^[0-9]$/.test(e.key)) key(e.key)
       else if (e.key === 'Backspace') key('back')
       else if (e.key === 'Enter') void submit()

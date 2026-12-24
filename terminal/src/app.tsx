@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, device, session, setSessionLostHandler, type Boot, type Lang, type Receipt } from './api'
 import { Activate, Pin, ShiftGate } from './Auth'
+import { ApproveDialog, type Approval, type ApprovalAsk } from './Approve'
 import { NetStatus, useDeviceInfo, useTerminalPing, useVenuePhoto } from './Brand'
 import { useAutoUpdate } from './update'
 import { ControlPanel } from './ControlPanel'
@@ -22,10 +23,17 @@ type AppCtx = {
   fail: (err: unknown) => void
   reloadBoot: () => Promise<void>
   logout: () => void
+  /** Выполняет действие; если сервер требует ПИН-код администратора или причину — спрашивает и повторяет. null — отказались. */
+  guarded: <T>(run: (extra: Approval) => Promise<T>, ask: { title: string; note?: string; reason?: boolean; reasonKind?: ApprovalAsk['reasonKind'] }) => Promise<T | null>
+  /** Открыто окно подтверждения: клавиши сейчас не для экрана под ним */
+  approving: boolean
 }
 
 const Ctx = createContext<AppCtx>(null!)
 export const useApp = () => useContext(Ctx)
+
+/** Ответы сервера, после которых открывается (или остаётся открытым) окно подтверждения. */
+const APPROVAL_CODES = ['approval_required', 'reason_required', 'bad_approve_pin', 'approver_no_rights']
 
 const LANG_KEY = 'neopos.pos.lang'
 /** Через сколько минут бездействия касса снова спрашивает ПИН-код. */
@@ -53,6 +61,8 @@ export function App() {
   const [hallId, setHallId] = useState('')
   const [menu, setMenu] = useState(false)
   const [toastText, setToastText] = useState<string | null>(null)
+  const [ask, setAsk] = useState<ApprovalAsk | null>(null)
+  const askRef = useRef<ApprovalAsk | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
 
   const deviceInfo = useDeviceInfo(hasDevice)
@@ -74,7 +84,13 @@ export function App() {
     }
   }
 
+  const showAsk = useCallback((next: ApprovalAsk | null) => {
+    askRef.current = next
+    setAsk(next)
+  }, [])
+
   const logout = useCallback(() => {
+    askRef.current?.done(null)
     session.set(null)
     setSigningOut(false)
     setToken(null)
@@ -83,8 +99,43 @@ export function App() {
     setMenu(false)
   }, [])
 
+  const guarded: AppCtx['guarded'] = useCallback(
+    async (run, { title, note, reason = true, reasonKind }) => {
+      let extra: Approval = {}
+      let pin = false
+      for (;;) {
+        try {
+          return await run(extra)
+        } catch (err) {
+          const code = err instanceof ApiError ? err.code : ''
+          if (!APPROVAL_CODES.includes(code) && !(pin && code === 'too_many_attempts')) throw err
+          if (code !== 'reason_required') pin = true
+          const answer = await new Promise<Approval | null>((resolve) =>
+            showAsk({
+              title,
+              note,
+              pin,
+              reason,
+              reasonKind,
+              error: code === 'approval_required' || code === 'reason_required' ? null : tErr(code),
+              initialReason: extra.reason ?? '',
+              done: (a) => {
+                showAsk(null)
+                resolve(a)
+              },
+            }),
+          )
+          if (!answer) return null
+          extra = answer
+        }
+      }
+    },
+    [showAsk, tErr],
+  )
+
   async function signOut() {
     setSigningOut(true)
+    askRef.current?.done(null)
     await orderQueue.current
     logout()
   }
@@ -201,6 +252,8 @@ export function App() {
       fail,
       reloadBoot,
       logout,
+      guarded,
+      approving: ask !== null,
     }
     screen = (
       <Ctx.Provider value={ctx}>
@@ -237,6 +290,7 @@ export function App() {
         </div>
       )}
       {screen}
+      {ask && boot && <ApproveDialog key={ask.error ?? ''} ask={ask} boot={boot} lang={lang} t={t} />}
       {toastText && (
         <div className="toast" role="status">
           {toastText}

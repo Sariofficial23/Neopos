@@ -1,7 +1,7 @@
 // Клиенты и долговые счета: чек «на баланс клиента», возврат денег, касса смены, отмена чека, права,
 // перенос старой базы и обмен клиентами между главным терминалом и облаком.
 // Своя временная база; запущенные серверы не нужны. Запуск из папки server: node --import tsx scripts/customers-test.mjs
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -40,14 +40,19 @@ const tmp = mkdtempSync(join(tmpdir(), 'neopos-customers-'))
   writeFileSync(file, JSON.stringify(journal))
   const dir = join(tmp, 'old')
   let db = await openDb({ dir, migrationsDir: old })
-  const { tenant } = await createTenant(db, { venue: 'Old', ownerName: 'O', login: 'old', password: randomBytes(9).toString('hex'), lang: 'ru' })
-  await db.delete(schema.paymentMethods).where(eq(schema.paymentMethods.kind, 'balance'))
+  // Напрямую: createTenant уже знает колонки, которых в старой базе ещё нет.
+  const tenant = { id: randomUUID() }
+  await db.execute(`insert into tenants (id, name) values ('${tenant.id}', 'Old')`)
+  await db.execute(`insert into roles (tenant_id, name, panel_access, permissions) values ('${tenant.id}', 'Кассир', false, '["shift.open_close"]'), ('${tenant.id}', 'Официант', false, '[]'), ('${tenant.id}', 'Админ', true, '["receipt.refund"]')`)
   await db.execute(`insert into customers (tenant_id, name, phone) values ('${tenant.id}', 'Старый клиент', '+998901112233')`)
   await db.$client.close()
   db = await openDb({ dir })
   const methods = (await db.select().from(schema.paymentMethods)).filter((m) => m.kind === 'balance')
   ok('old base: balance method added once', methods.length === 1 && methods[0].active && methods[0].name.ru === 'Баланс клиента')
   ok('old base: its id is a valid UUID', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/.test(methods[0]?.id))
+  const roles = Object.fromEntries((await db.select().from(schema.roles)).map((r) => [r.name, r]))
+  ok('old base: payment right goes to the cash desk only', roles['Кассир'].permissions.join() === 'shift.open_close,receipt.pay,receipt.debt' && roles['Админ'].permissions.includes('receipt.pay') && roles['Официант'].permissions.length === 0)
+  ok('old base: discount limit 20 % without back office', roles['Кассир'].maxDiscount === 20 && roles['Админ'].maxDiscount === 100)
   ok('old base: customers are kept', (await db.select().from(schema.customers)).length === 1)
   await db.$client.close()
 }
@@ -93,7 +98,7 @@ try {
   }
   const pay = (id, list) => j('POST', `/pos/receipts/${id}/pay`, { payments: list.map(([k, amount]) => ({ methodId: m[k], amount })) }, cashier)
   const apply = (id, customerId, t = cashier) => j('POST', `/pos/receipts/${id}/customer`, { customerId }, t)
-  const shift = async () => (await j('GET', '/pos/shift', null, cashier)).summary
+  const shift = async () => (await j('GET', '/pos/shift', null, admin)).summary
 
   const r1 = await receipt(2000)
   ok('debt without a customer -> refused', (await pay(r1.id, [['balance', 80000]])).error === 'customer_required')
@@ -121,11 +126,11 @@ try {
   ok('returned 20 000 by card', (await op({ amount: 20000, methodId: m.card })).balance === -35000 && (await shift()).expectedCash === 165000)
 
   // ── Повторное открытие и возврат чека ──
-  const re = await j('POST', `/pos/receipts/${r2.id}/reopen`, null, admin)
+  const re = await j('POST', `/pos/receipts/${r2.id}/reopen`, { reason: 'test' }, admin)
   ok('reopened receipt gives the debt back', re.s === 200 && re.customer.id === ali.id && (await bal()) === -10000, JSON.stringify(re).slice(0, 150))
   await pay(r2.id, [['balance', 40000]])
   ok('closed again, counted once', (await bal()) === -50000)
-  await j('POST', `/pos/receipts/${r2.id}/refund`, null, admin)
+  await j('POST', `/pos/receipts/${r2.id}/refund`, { reason: 'test' }, admin)
   ok('refund gives the debt back', (await bal()) === -10000)
   ok('overpaid money becomes a deposit', (await op({ amount: 30000, methodId: m.card })).balance === 20000)
 

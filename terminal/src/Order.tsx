@@ -76,7 +76,7 @@ const Icon = {
 const Svg = ({ children }: { children: React.ReactNode }) => <svg viewBox="0 0 24 24">{children}</svg>
 
 export function Order({ queue, receipt, setReceipt, onBack }: Props) {
-  const { boot, t, lang, can, toast, fail, reloadBoot } = useApp()
+  const { boot, t, lang, can, toast, fail, reloadBoot, guarded } = useApp()
   const [cat, setCat] = useState<string | null>(null)
   // Настройка меню прямо на кассе: ⚙ рядом с «домиком», «+» добавляет, нажатие на плитку — изменить.
   const [menu, setMenu] = useState<Awaited<ReturnType<typeof loadMenu>> | null>(null)
@@ -130,10 +130,18 @@ export function Order({ queue, receipt, setReceipt, onBack }: Props) {
     return queue.current
   }
 
+  /** Какие причины предложить, если действие потребует подтверждения. */
+  const reasonKindOf = (path: string) => (/discount|price|comp/.test(path) ? ('comp' as const) : ('void' as const))
+
   /** Запрос к чеку: подставляет вернувшийся чек и передаёт его дальше. */
-  function call(path: string, method: string, body?: unknown, after?: (r: Receipt) => void) {
+  function call(path: string, method: string, body?: object, after?: (r: Receipt) => void) {
     return enqueue(async () => {
-      const res = await api<Receipt | { receipt: Receipt }>(base + path, { method, body })
+      const res = await guarded(
+        (extra) => api<Receipt | { receipt: Receipt }>(base + path, { method, body: body === undefined ? undefined : { ...body, ...extra } }),
+        // У удаления причина уже выбрана из списка.
+        { title: t('approveTitle'), note: t(path.endsWith('/void') || path.endsWith('/comp') ? 'approveAfterBill' : 'approveDiscount'), reason: !path.endsWith('/void'), reasonKind: reasonKindOf(path) },
+      )
+      if (!res) return
       const next = 'receipt' in res ? res.receipt : res
       setReceipt(next)
       after?.(next)
@@ -369,12 +377,12 @@ export function Order({ queue, receipt, setReceipt, onBack }: Props) {
             </div>
           </div>
 
-          <div className="foot">
+          <div className={`foot ${hasLive && !can('receipt.pay') ? 'solo' : ''}`}>
             <button className="btn send" disabled={freshCount === 0 || busy} onClick={() => void send()}>
               {t('send')} {freshCount > 0 && <i className="num">{freshCount}</i>}
             </button>
             {/* Пустой чек не закрывают, а отменяют — как в Clopos */}
-            {hasLive ? (
+            {hasLive && !can('receipt.pay') ? null : hasLive ? (
               <button className="btn close" onClick={() => setDialog('pay')}>
                 ✓ {t('closeCheck')}
               </button>

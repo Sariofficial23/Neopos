@@ -24,6 +24,10 @@ const body = z.object({
   autoLogoutMinutes: z.number().int().min(0).max(240).optional(),
   /** Спрашивать количество гостей, когда открывают стол. Не прислано — не меняется. */
   askGuests: z.boolean().optional(),
+  /** Кассир закрывает смену, не видя, сколько должно быть. Не прислано — не меняется. */
+  blindClose: z.boolean().optional(),
+  /** ПИН-код администратора для возврата, повторного открытия и удаления после счёта. Не прислано — не меняется. */
+  managerPin: z.boolean().optional(),
   /** Вид чека гостю. Не прислано — не меняется. */
   receiptStyle: receiptStyle.optional(),
 })
@@ -41,6 +45,10 @@ export const autoLogoutOf = (settings: unknown) => {
 
 /** Вопрос о гостях при открытии стола: по умолчанию выключен. */
 export const askGuestsOf = (settings: unknown) => (settings as Record<string, unknown> | null)?.askGuests === true
+
+/** Защита от воровства: обе настройки по умолчанию включены. */
+export const blindCloseOf = (settings: unknown) => (settings as Record<string, unknown> | null)?.blindClose !== false
+export const managerPinOf = (settings: unknown) => (settings as Record<string, unknown> | null)?.managerPin !== false
 
 const reasonName = z
   .object({ uz: z.string().trim().max(80).default(''), ru: z.string().trim().max(80).default('') })
@@ -72,6 +80,8 @@ export function settingsRoutes(app: FastifyInstance, db: DB) {
       dayStartHour: dayStartOf(t.settings),
       autoLogoutMinutes: autoLogoutOf(t.settings),
       askGuests: askGuestsOf(t.settings),
+      blindClose: blindCloseOf(t.settings),
+      managerPin: managerPinOf(t.settings),
     }
   }
 

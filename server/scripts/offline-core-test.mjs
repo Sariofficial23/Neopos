@@ -93,7 +93,7 @@ try {
   await j('POST', `/pos/receipts/${receipt.id}/items`, { productId: boot.products[0].id, qty: 2000 }, waiter)
   ok('waiter cannot give a discount', (await j('POST', `/pos/receipts/${receipt.id}/discount`, { kind: 'percent', value: 10 }, waiter)).s === 403)
   await j('POST', `/pos/receipts/${receipt.id}/discount`, { kind: 'percent', value: 10 }, owner)
-  const pay = await j('POST', `/pos/receipts/${receipt.id}/pay`, { payments: [{ methodId: cash, amount: 70000 }] }, waiter)
+  const pay = await j('POST', `/pos/receipts/${receipt.id}/pay`, { payments: [{ methodId: cash, amount: 70000 }] }, owner)
   ok('sale is paid, change is right', pay.s === 200 && pay.change === 1600, JSON.stringify(pay).slice(0, 200))
   const shift = await j('GET', '/pos/shift', null, owner)
   ok('cash and revenue add up', shift.summary?.revenue === 68400 && shift.summary?.expectedCash === 78400, JSON.stringify(shift.summary))
