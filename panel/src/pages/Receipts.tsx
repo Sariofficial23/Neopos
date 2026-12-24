@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, money, type L10n } from '../api'
 import { useI18n, type Key } from '../i18n'
 import { dateTime, PeriodPicker, timeOnly, todayPeriod, type Period } from '../period'
+import { useUnpaidBills } from '../unpaid'
 import { Badge, ErrorNote, Modal, Segmented, Toggle } from '../ui'
 
 type Status = 'open' | 'closed' | 'cancelled' | 'refunded' | 'merged'
@@ -46,6 +47,8 @@ export function ReceiptsPage() {
   const [data, setData] = useState<{ total: number; rows: Row[] } | null>(null)
   const [detail, setDetail] = useState<Detail | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const unpaid = useUnpaidBills(true)
 
   const errText = useCallback((err: unknown) => tErr(err instanceof ApiError ? err.code : 'internal'), [tErr])
 
@@ -105,6 +108,26 @@ export function ReceiptsPage() {
           ↓ {t('exportCsv')}
         </button>
       </div>
+
+      {unpaid.length > 0 && (
+        <section className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4">
+          <h2 className="mb-2 font-semibold text-red-700">⚠ {t('ubTitle')}</h2>
+          <div className="flex flex-wrap gap-2">
+            {unpaid.map((b) => (
+              <button key={b.id} type="button" onClick={() => void open(b.id)} className="cursor-pointer rounded-lg border border-red-200 bg-white px-3 py-2 text-left text-sm hover:bg-red-100">
+                <b className="text-red-700">
+                  {b.minutes} {t('ubAgo')}
+                </b>
+                <div className="tabular-nums">
+                  №{b.number}
+                  {b.tableName ? ` · ${t('table')} ${b.tableName}` : ''} · {money(b.total)}
+                </div>
+                <div className="text-xs text-slate-500">{b.waiterName ?? '—'}</div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="mb-3">
         <PeriodPicker value={period} onChange={setPeriod} />

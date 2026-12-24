@@ -26,6 +26,8 @@ export type Settings = {
   askGuests: boolean
   blindClose: boolean
   managerPin: boolean
+  billAlertMinutes: number
+  openingCheck: boolean
   /** Меняется в разделе «Шаблон чека» */
   receiptStyle: ReceiptStyle
 }
@@ -135,6 +137,19 @@ export function SettingsPage() {
                 <Toggle label={t('managerPin')} checked={form.managerPin} onChange={(v) => up('managerPin', v)} />
                 <p className="mt-1 px-3 text-xs text-slate-500">{t('managerPinHint')}</p>
               </div>
+              <div>
+                <Toggle label={t('openingCheck')} checked={form.openingCheck} onChange={(v) => up('openingCheck', v)} />
+                <p className="mt-1 px-3 text-xs text-slate-500">{t('openingCheckHint')}</p>
+              </div>
+              <Field label={t('billAlert')} hint={t('billAlertHint')}>
+                <input
+                  className="input max-w-40"
+                  inputMode="numeric"
+                  value={form.billAlertMinutes ? String(form.billAlertMinutes) : ''}
+                  placeholder="0"
+                  onChange={(e) => up('billAlertMinutes', Math.min(600, Number(e.target.value.replace(/[^0-9]/g, '')) || 0))}
+                />
+              </Field>
             </section>
 
             <ErrorNote text={error} />

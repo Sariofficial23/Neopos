@@ -6,7 +6,8 @@ import { HttpError, makeAuthGuards } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
 import { aiConfigured, writeSummary } from '../ai.js'
 import { writeDigest } from '../digest.js'
-import { blindCloseOf, dayStartOf } from './settings.js'
+import { billMinutes } from './approval.js'
+import { billAlertOf, blindCloseOf, dayStartOf } from './settings.js'
 
 const { receipts, receiptItems, payments, paymentMethods, saleTypes, users, tables, products, categories, reasons, auditLog, shifts } =
   schema
@@ -447,13 +448,17 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
       .where(and(eq(receipts.tenantId, tenantId), eq(receipts.status, 'closed'), gte(receipts.closedAt, start), lt(receipts.closedAt, end)))
       .groupBy(receipts.waiterId)
 
-    type Kind = 'void_after_bill' | 'void' | 'refund' | 'reopen' | 'price_down' | 'discount' | 'comp' | 'unlock' | 'cash_diff' | 'card_diff' | 'cancel' | 'unpaid' | 'service_down'
+    type Kind = 'void_after_bill' | 'void' | 'refund' | 'reopen' | 'price_down' | 'discount' | 'comp' | 'unlock' | 'cash_diff' | 'card_diff' | 'cancel' | 'unpaid' | 'service_down' | 'bill_late' | 'debt' | 'cash_over' | 'cash_out' | 'open_diff' | 'unsent' | 'bill_again' | 'reprint'
     /** Вес случая: чем опаснее действие, тем больше. */
-    const WEIGHT: Record<Kind, number> = { void_after_bill: 5, cash_diff: 5, card_diff: 5, refund: 4, reopen: 4, price_down: 3, discount: 3, comp: 2, unlock: 2, void: 1, cancel: 0, unpaid: 4, service_down: 2 }
+    const WEIGHT: Record<Kind, number> = { void_after_bill: 5, cash_diff: 5, card_diff: 5, refund: 4, reopen: 4, price_down: 3, discount: 3, comp: 2, unlock: 2, void: 1, cancel: 0, unpaid: 4, service_down: 2, bill_late: 3, debt: 2, cash_over: 4, cash_out: 1, open_diff: 5, unsent: 2, bill_again: 1, reprint: 2 }
     const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
     const cases: { id: string; kind: Kind; at: Date; userId: string | null; userName: string | null; receiptId: string | null; receiptNumber: number | null; tableName: string | null; amount: number; data: Record<string, unknown> }[] = []
     /** Когда по чеку впервые напечатали счёт гостю: удаление после этого — самый частый способ «уменьшить» чек. */
     const billedAt = new Map<string, Date>()
+    /** Сумма последнего напечатанного счёта: такой же счёт ещё раз — копия. */
+    const billTotal = new Map<string, number>()
+    /** Уменьшают количество по одной штуке: одна позиция — один случай. */
+    const removed = new Map<string, (typeof cases)[number]>()
     for (const a of rows) {
       const d = (a.data ?? {}) as Record<string, unknown>
       // Чек выделили из чека со счётом или присоединили такой: гость этот счёт уже видел.
@@ -462,7 +467,43 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
         cases.push({ id: a.id, kind, at: a.createdAt, userId: a.userId, userName: a.userName, receiptId: a.receiptId, receiptNumber: a.receiptNumber, tableName: a.tableName, amount, data: d })
       switch (a.action) {
         case 'receipt.bill':
-          if (a.receiptId && !billedAt.has(a.receiptId)) billedAt.set(a.receiptId, a.createdAt)
+          if (a.receiptId) {
+            if (!billedAt.has(a.receiptId)) billedAt.set(a.receiptId, a.createdAt)
+            // Записи до версии 1.4 без отметки «копия»: сравниваем суммы.
+            if (d.copy === true || (d.copy === undefined && billTotal.get(a.receiptId) === n(d.total))) add('bill_again', n(d.total))
+            billTotal.set(a.receiptId, n(d.total))
+          }
+          break
+        case 'receipt.reprint':
+          if (d.copy !== false) add('reprint', n(d.total))
+          break
+        case 'item.remove': {
+          // Сразу убрали — промахнулись кнопкой. Позиция постояла и исчезла — её могли приготовить по устной просьбе.
+          if (n(d.minutes) < 2) break
+          const same = removed.get(String(d.itemId))
+          if (same) {
+            same.amount += n(d.total)
+            same.data = { ...same.data, qty: n(same.data.qty) + n(d.qty) }
+          } else {
+            add('unsent', n(d.total))
+            removed.set(String(d.itemId), cases[cases.length - 1])
+          }
+          break
+        }
+        case 'receipt.pay':
+          if (n(d.debt) > 0) add('debt', n(d.debt))
+          break
+        case 'receipt.sale_type':
+        case 'receipt.move':
+          if (n(d.serviceTo) < n(d.serviceFrom)) add('service_down', n(d.amount))
+          break
+        case 'cash.expense':
+        case 'cash.collection':
+          if (d.over === true) add('cash_over', n(d.amount))
+          else if (a.action === 'cash.expense') add('cash_out', n(d.amount))
+          break
+        case 'shift.open':
+          if (typeof d.previousCash === 'number') add('open_diff', n(d.openingCash) - d.previousCash)
           break
         case 'item.void':
           add(a.receiptId && billedAt.has(a.receiptId) ? 'void_after_bill' : 'void', n(d.total))
@@ -497,6 +538,7 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
           break
         case 'receipt.cancel':
           add('cancel')
+          if (n(d.total) > 0 && n(d.minutes) >= 2) add('unsent', n(d.total))
           break
         case 'shift.close':
           if (n(d.countedCash) !== n(d.expectedCash)) add('cash_diff', n(d.countedCash) - n(d.expectedCash))
@@ -508,9 +550,16 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
       }
     }
 
+    // Счёт выдан давно, а чек всё ещё открыт: гость мог уйти, а деньги — нет.
+    for (const b of await unpaidBills(tenantId)) {
+      const at = new Date(Date.now() - b.minutes * 60_000)
+      if (at < start || at >= end) continue
+      cases.push({ id: b.id, kind: 'bill_late', at, userId: b.waiterId, userName: b.waiterName, receiptId: b.id, receiptNumber: b.number, tableName: b.tableName, amount: b.total, data: { minutes: b.minutes } })
+    }
+
     const receiptsBy = new Map(closedBy.map((c) => [c.waiterId, c]))
     type Stat = { userId: string | null; name: string; receipts: number; revenue: number; counts: Record<Kind, number>; amounts: Record<Kind, number>; score: number }
-    const zero = (): Record<Kind, number> => ({ void_after_bill: 0, void: 0, refund: 0, reopen: 0, price_down: 0, discount: 0, comp: 0, unlock: 0, cash_diff: 0, card_diff: 0, cancel: 0, unpaid: 0, service_down: 0 })
+    const zero = () => Object.fromEntries(Object.keys(WEIGHT).map((k) => [k, 0])) as Record<Kind, number>
     const stats = new Map<string, Stat>()
     for (const c of cases) {
       const key = c.userId ?? ''
@@ -678,6 +727,22 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
   })
 
   // ───────────── Чеки ─────────────
+
+  /** Открытые чеки, по которым счёт выдали давно, а оплаты нет. Порог — в настройках, 0 — не следить. */
+  async function unpaidBills(tenantId: string) {
+    const [t] = await db.select({ settings: schema.tenants.settings }).from(schema.tenants).where(eq(schema.tenants.id, tenantId))
+    const limit = billAlertOf(t?.settings)
+    if (!limit) return []
+    const rows = await db
+      .select({ id: receipts.id, number: receipts.number, tableName: tables.name, waiterId: receipts.waiterId, waiterName: users.name, total: receipts.total, minutes: billMinutes() })
+      .from(receipts)
+      .leftJoin(tables, eq(tables.id, receipts.tableId))
+      .leftJoin(users, eq(users.id, receipts.waiterId))
+      .where(and(eq(receipts.tenantId, tenantId), eq(receipts.status, 'open'), eq(receipts.billPrinted, true)))
+    return rows.flatMap((r) => (r.minutes !== null && r.minutes >= limit ? [{ ...r, minutes: r.minutes }] : [])).sort((a, b) => b.minutes - a.minutes)
+  }
+
+  app.get('/api/receipts/unpaid-bills', { preHandler: requirePerm('sales.view') }, async (req) => unpaidBills(req.auth.tenantId))
 
   app.get('/api/receipts', { preHandler: requirePerm('sales.view') }, async (req) => {
     const { start, end } = range(req.query, await dayStart(req.auth.tenantId))

@@ -5,7 +5,7 @@ import { dateTime, type Period } from '../period'
 import { ErrorNote } from '../ui'
 import { Kpi } from './Reports'
 
-type Kind = 'void_after_bill' | 'void' | 'refund' | 'reopen' | 'price_down' | 'discount' | 'comp' | 'unlock' | 'cash_diff' | 'card_diff' | 'cancel' | 'unpaid' | 'service_down'
+type Kind = 'void_after_bill' | 'void' | 'refund' | 'reopen' | 'price_down' | 'discount' | 'comp' | 'unlock' | 'cash_diff' | 'card_diff' | 'cancel' | 'unpaid' | 'service_down' | 'bill_late' | 'debt' | 'cash_over' | 'cash_out' | 'open_diff' | 'unsent' | 'bill_again' | 'reprint'
 type UserRow = {
   userId: string | null
   name: string
@@ -31,8 +31,8 @@ type Case = {
 }
 type Data = { byUser: UserRow[]; cases: Case[]; totalCases: number; totals: { voidAfterBill: number; refunds: number; comps: number; high: number } }
 
-/** Столбцы таблицы по сотрудникам — от самого опасного к менее опасному. */
-const COLS: Kind[] = ['void_after_bill', 'unpaid', 'refund', 'reopen', 'price_down', 'discount', 'comp', 'cash_diff', 'card_diff', 'void']
+/** Все виды случаев — от самого опасного к менее опасному. В таблице столбцы только тех, что были за период. */
+const KINDS: Kind[] = ['void_after_bill', 'cash_diff', 'card_diff', 'open_diff', 'cash_over', 'unpaid', 'refund', 'reopen', 'bill_late', 'price_down', 'discount', 'debt', 'service_down', 'reprint', 'unsent', 'comp', 'unlock', 'void', 'cash_out', 'bill_again']
 const LEVEL_CLASS = { high: 'bg-red-100 text-red-700', medium: 'bg-amber-100 text-amber-800', low: 'bg-slate-100 text-slate-600' } as const
 
 /** Отчёт «Подозрительные действия»: кто из сотрудников и что именно делает чаще остальных. */
@@ -60,6 +60,8 @@ export function SuspiciousReport({ period }: { period: Period }) {
   }, [period, tErr])
 
   const cases = useMemo(() => data?.cases.filter((c) => (user === null || (c.userId ?? '') === user) && (!kind || c.kind === kind)) ?? [], [data, user, kind])
+
+  const cols = useMemo(() => KINDS.filter((k) => data?.byUser.some((u) => u.counts[k] > 0)), [data])
 
   /** Что произошло — простыми словами, с названием позиции и цифрами. */
   function what(c: Case) {
@@ -89,7 +91,18 @@ export function SuspiciousReport({ period }: { period: Period }) {
       case 'comp':
         return name
       case 'service_down':
-        return `${String(d.from)}% → ${String(d.to)}%`
+        return `${String(d.serviceFrom ?? d.from)}% → ${String(d.serviceTo ?? d.to)}%`
+      case 'unsent':
+        return [name, `${String(d.minutes)} ${t('minShort')}`].filter(Boolean).join(' · ')
+      case 'bill_late':
+        return `${String(d.minutes)} ${t('ubAgo')}`
+      case 'debt':
+        return String(d.customer ?? '')
+      case 'cash_out':
+      case 'cash_over':
+        return [d.category, d.note].filter(Boolean).join(' · ')
+      case 'open_diff':
+        return `${t('suYesterday')} ${num(d.previousCash)}, ${t('suNow')} ${num(d.openingCash)}`
       case 'card_diff':
         return (d.methods as { name: L10n; expected: number; counted: number | null }[])
           .filter((m) => m.counted !== null && m.counted !== m.expected)
@@ -121,12 +134,12 @@ export function SuspiciousReport({ period }: { period: Period }) {
       ) : (
         <>
           <div className="card overflow-x-auto">
-            <table className="w-full min-w-[980px] text-left text-sm">
+            <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3 font-medium">{t('suEmployee')}</th>
                   <th className="px-3 py-3 text-right font-medium">{t('suReceipts')}</th>
-                  {COLS.map((k) => (
+                  {cols.map((k) => (
                     <th key={k} className="px-3 py-3 text-right font-medium">
                       {t(`suKind.${k}` as Key)}
                     </th>
@@ -152,7 +165,7 @@ export function SuspiciousReport({ period }: { period: Period }) {
                         {u.outlier && <div className="text-xs font-normal text-red-600">{t('suOutlier')}</div>}
                       </td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-slate-600">{u.receipts || '—'}</td>
-                      {COLS.map((k) => (
+                      {cols.map((k) => (
                         <td key={k} className={`px-3 py-2.5 text-right tabular-nums ${u.counts[k] ? '' : 'text-slate-300'}`}>
                           {u.counts[k] || '—'}
                           {u.counts[k] > 0 && u.amounts[k] > 0 && <div className="text-xs text-slate-500">{money(u.amounts[k])}</div>}
@@ -185,7 +198,7 @@ export function SuspiciousReport({ period }: { period: Period }) {
               <option value="">
                 {t('suWhat')}: {t('rcAll')}
               </option>
-              {[...COLS, 'unlock' as Kind].map((k) => (
+              {cols.map((k) => (
                 <option key={k} value={k}>
                   {t(`suKind.${k}` as Key)}
                 </option>

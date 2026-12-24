@@ -72,7 +72,7 @@ export function kitchenSlips(r: Receipt, items: ReceiptItem[], boot: Boot, lang:
 }
 
 /** Счёт гостю (предчек) или итоговый чек после оплаты. */
-export function guestReceipt(r: Receipt, boot: Boot, lang: Lang, opts: { final: boolean; change?: number }): string {
+export function guestReceipt(r: Receipt, boot: Boot, lang: Lang, opts: { final: boolean; change?: number; copy?: boolean }): string {
   const p = boot.print
   return receiptHtml(
     {
@@ -83,6 +83,7 @@ export function guestReceipt(r: Receipt, boot: Boot, lang: Lang, opts: { final: 
       footer: p.footer,
       logo,
       final: opts.final,
+      copy: opts.copy,
       number: r.number,
       place: place(r, boot, lang),
       time: p.showTime ? time(opts.final && r.closedAt ? r.closedAt : new Date()) : null,

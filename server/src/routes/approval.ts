@@ -7,7 +7,7 @@ import { ALL_PERMISSIONS } from '../permissions.js'
 import { managerPinOf } from './settings.js'
 
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0]
-const { users, roles, tenants, auditLog } = schema
+const { users, roles, tenants, auditLog, receipts } = schema
 
 /** Чем кассир подтверждает опасное действие: причина словами и ПИН-код администратора или владельца. */
 const body = z.object({
@@ -77,3 +77,10 @@ export async function wasBilled(tx: Tx, receiptId: string) {
     .limit(1)
   return !!row
 }
+
+/** Сколько минут назад гостю выдали счёт, который ещё не оплачен; null — счёта не было. Для запроса с соединёнными таблицами. */
+export const billMinutes = () =>
+  sql<number | null>`case when ${receipts.billPrinted} then (
+    select floor(extract(epoch from now() - max(al.created_at)) / 60)::int from audit_log al
+    where al.receipt_id = ${receipts.id} and al.action = 'receipt.bill' and coalesce(al.data->>'timer', 'true') = 'true'
+  ) end`

@@ -86,7 +86,7 @@ export function PayScreen({
     setBusy(true)
     try {
       const payments = methods.map((m) => ({ methodId: m.id, amount: value(m.id) })).filter((p) => p.amount > 0)
-      const res = await guarded((extra) => api<{ change: number; receipt: Receipt }>(`/pos/receipts/${receipt.id}/pay`, { method: 'POST', body: { payments, ...extra } }), {
+      const res = await guarded((extra) => api<{ change: number; receipt: Receipt }>(`/pos/receipts/${receipt.id}/pay`, { method: 'POST', body: { payments, print: printIt, ...extra } }), {
         title: t('approveTitle'),
         note: t('approveDiscount'),
         reasonKind: 'comp',
@@ -104,7 +104,7 @@ export function PayScreen({
     if (busy) return
     setBusy(true)
     try {
-      const res = await guarded((extra) => api<{ receipt: Receipt }>(`/pos/receipts/${receipt.id}/close-unpaid`, { method: 'POST', body: extra }), {
+      const res = await guarded((extra) => api<{ receipt: Receipt }>(`/pos/receipts/${receipt.id}/close-unpaid`, { method: 'POST', body: { ...extra, print: printIt } }), {
         title: t('closeUnpaid'),
         note: t('closeUnpaidConfirm'),
         reasonKind: 'comp',

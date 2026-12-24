@@ -96,6 +96,8 @@ export type Boot = {
   brand?: { logo: string | null; photo: string | null }
   /** Через сколько минут простоя стол краснеет; 0 — выключено */
   tableRedMinutes?: number
+  /** Через сколько минут после счёта без оплаты стол тревожит красным; 0 — никогда */
+  billAlertMinutes?: number
   /** Час начала рабочего дня и автовыход при бездействии (минуты, 0 — никогда) */
   dayStartHour?: number
   autoLogoutMinutes?: number
@@ -215,6 +217,8 @@ export type OpenReceipt = {
   waiterName: string | null
   total: number
   billPrinted: boolean
+  /** Сколько минут назад выдали неоплаченный счёт */
+  billMinutes?: number | null
   lastItemAt?: string | null
   openedAt: string
 }

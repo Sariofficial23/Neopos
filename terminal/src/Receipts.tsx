@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, money, qtyText, type L10n, type OpenReceipt, type Receipt } from './api'
 import { useApp } from './app'
 import { Dialog } from './Dialogs'
+import { BillTag } from './Hall'
 import { guestReceipt, printSlips } from './print'
 
 type HistoryRow = { id: string; action: string; suspicious: boolean; createdAt: string; userName: string | null; data?: { reason?: unknown; approvedBy?: unknown } }
@@ -11,6 +12,8 @@ const ACTIONS: Record<string, { uz: string; ru: string }> = {
   'receipt.open': { uz: 'Chek ochildi', ru: 'Чек открыт' },
   'receipt.send': { uz: 'Oshxonaga yuborildi', ru: 'Отправлено на кухню' },
   'receipt.bill': { uz: 'Hisob chop etildi', ru: 'Напечатан счёт' },
+  'receipt.reprint': { uz: 'Chek qayta chop etildi', ru: 'Чек напечатан снова' },
+  'item.remove': { uz: 'Taom oshxonaga yuborilmasdan o‘chirildi', ru: 'Позиция стёрта до отправки на кухню' },
   'receipt.discount': { uz: 'Chegirma o‘zgartirildi', ru: 'Изменена скидка' },
   'receipt.service': { uz: 'Xizmat haqi o‘zgartirildi', ru: 'Изменён процент обслуживания' },
   'receipt.close_unpaid': { uz: 'To‘lovsiz yopildi', ru: 'Закрыт без оплаты' },
@@ -113,8 +116,14 @@ export function ReceiptsScreen({
   }
 
   async function reprint(r: Receipt) {
-    const err = await printSlips([guestReceipt(r, boot, lang, { final: true })])
-    if (err) toast(`${t('printFailed')}: ${err}`)
+    try {
+      // Сначала запись в истории, потом бумага: без следа чек второй раз не напечатать.
+      const { copy } = await api<{ copy: boolean }>(`/pos/receipts/${r.id}/reprint`, { method: 'POST' })
+      const err = await printSlips([guestReceipt(r, boot, lang, { final: true, copy })])
+      if (err) toast(`${t('printFailed')}: ${err}`)
+    } catch (err) {
+      fail(err)
+    }
   }
 
   /** История чека: кто и что делал. Подозрительные действия подсвечены. */
@@ -205,7 +214,7 @@ export function ReceiptsScreen({
                         👤 {r.waiterName ?? '—'} · {minutes(r.openedAt)} {t('min')}
                       </small>
                     </span>
-                    {r.billPrinted && <span className="rc-chip bill">✓ {t('billPrintedTag')}</span>}
+                    {r.billPrinted && <BillTag r={r} className="rc-chip bill" />}
                     <b className="num">{money(r.total)}</b>
                   </button>
                 ))

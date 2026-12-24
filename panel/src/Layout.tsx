@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { LangSwitch, useI18n, type Key } from './i18n'
+import { useUnpaidBills } from './unpaid'
 import { OFFLINE } from './offline'
 import { useSession } from './session'
 
@@ -60,6 +61,7 @@ export function Layout() {
   const { t } = useI18n()
   const { me, signOut, can } = useSession()
   const [open, setOpen] = useState(initialOpen)
+  const unpaid = useUnpaidBills(can('sales.view')).length
   const items = NAV.filter((i) => (!i.perm || can(i.perm)) && !(OFFLINE && i.to === '/subscription'))
 
   const toggle = (next: boolean) => {
@@ -129,13 +131,21 @@ export function Layout() {
               title={open ? undefined : t(i.label)}
               aria-label={t(i.label)}
               className={({ isActive }) =>
-                `flex h-10 items-center gap-3 rounded-lg text-sm font-medium transition-colors ${open ? 'px-3' : 'justify-center'} ${
+                `relative flex h-10 items-center gap-3 rounded-lg text-sm font-medium transition-colors ${open ? 'px-3' : 'justify-center'} ${
                   isActive ? 'bg-brand-500 text-white' : 'hover:bg-white/10 hover:text-white'
                 }`
               }
             >
               {i.icon}
               {open && <span className="truncate">{t(i.label)}</span>}
+              {i.to === '/receipts' && unpaid > 0 && (
+                <span
+                  title={t('ubTitle')}
+                  className={`flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-bold tabular-nums text-white ${open ? 'ml-auto' : 'absolute -right-1 -top-1'}`}
+                >
+                  {unpaid}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>

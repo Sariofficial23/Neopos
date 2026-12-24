@@ -33,6 +33,8 @@ export type ReceiptDoc = {
   logo: string | null
   /** false — счёт до оплаты */
   final: boolean
+  /** Такой же чек уже печатали: крупная пометка «КОПИЯ» */
+  copy?: boolean
   number: number
   place: string
   /** null — не печатать */
@@ -56,6 +58,7 @@ const words = {
   client: { uz: 'Mijoz', ru: 'Клиент' },
   guests: { uz: 'Mehmonlar', ru: 'Гостей' },
   bill: { uz: 'HISOB', ru: 'СЧЁТ' },
+  copy: { uz: 'NUSXA', ru: 'КОПИЯ' },
   subtotal: { uz: 'Summa', ru: 'Сумма' },
   discount: { uz: 'Chegirma', ru: 'Скидка' },
   service: { uz: 'Xizmat haqi', ru: 'Обслуживание' },
@@ -89,7 +92,7 @@ export function receiptHtml(d: ReceiptDoc, s: ReceiptStyle, lang: Lang): string 
     ${s.address ? c(d.address) : ''}
     ${s.phone ? c(d.phone) : ''}
     ${c(d.header)}`
-  const bill = d.final ? '' : c(w('bill'), 'gr-bill')
+  const bill = (d.copy ? c(w('copy'), 'gr-copy') : '') + (d.final ? '' : c(w('bill'), 'gr-bill'))
 
   let meta: string
   let items: string
@@ -161,6 +164,7 @@ export const RECEIPT_CSS = `
   .gr-b { font-weight: 700; }
   .gr-small { font-size: .833em; margin-top: 1mm; }
   .gr-venue, .gr-bill { font-size: 1.333em; font-weight: 700; }
+  .gr-copy { background: #000; color: #fff; font-size: 2em; line-height: 1.3; font-weight: 700; letter-spacing: .15em; margin-bottom: 1.5mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .gr-hr { border-top: 1px dashed #000; margin: 2mm 0; }
   .gr-row { display: flex; justify-content: space-between; gap: 3mm; }
   .gr-row > span:last-child { text-align: right; white-space: nowrap; }

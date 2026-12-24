@@ -55,3 +55,12 @@
 .approve-pin .pin-pad { width: 100%; justify-content: center; gap: 6px; }
 .approve-pin .pin-pad button { height: 50px; font-size: 22px; }
 .foot.solo { grid-template-columns: 1fr; }
+
+/* Счёт выдали давно, а оплаты нет */
+.table .bill-tag.alert, .samarkand .table .bill-tag.alert, .rc-chip.bill.alert { background: #d90429; color: #fff; }
+/* В маленьком столе отметка не закрывает сумму */
+.table.bill, .samarkand .table.bill { padding: 5px 4px 27px; gap: 1px; }
+.table .bill-tag { bottom: 5px; }
+.table .bill-tag.alert { padding: 2px 6px; animation: bill-alert 1.6s ease-in-out infinite; }
+@keyframes bill-alert { 50% { opacity: .65; } }
+@media (prefers-reduced-motion: reduce) { .table .bill-tag.alert { animation: none; } }

@@ -28,6 +28,10 @@ const body = z.object({
   blindClose: z.boolean().optional(),
   /** ПИН-код администратора для возврата, повторного открытия и удаления после счёта. Не прислано — не меняется. */
   managerPin: z.boolean().optional(),
+  /** Через сколько минут после выданного счёта поднимать тревогу «оплаты нет»; 0 — никогда. Не прислано — не меняется. */
+  billAlertMinutes: z.number().int().min(0).max(600).optional(),
+  /** Сверять наличные на начало смены с остатком прошлой. Не прислано — не меняется. */
+  openingCheck: z.boolean().optional(),
   /** Вид чека гостю. Не прислано — не меняется. */
   receiptStyle: receiptStyle.optional(),
 })
@@ -49,6 +53,12 @@ export const askGuestsOf = (settings: unknown) => (settings as Record<string, un
 /** Защита от воровства: обе настройки по умолчанию включены. */
 export const blindCloseOf = (settings: unknown) => (settings as Record<string, unknown> | null)?.blindClose !== false
 export const managerPinOf = (settings: unknown) => (settings as Record<string, unknown> | null)?.managerPin !== false
+export const openingCheckOf = (settings: unknown) => (settings as Record<string, unknown> | null)?.openingCheck !== false
+/** Счёт выдан, а оплаты нет: по умолчанию тревога через 30 минут. */
+export const billAlertOf = (settings: unknown) => {
+  const v = Number((settings as Record<string, unknown> | null)?.billAlertMinutes ?? 30)
+  return Number.isInteger(v) && v >= 0 && v <= 600 ? v : 30
+}
 
 const reasonName = z
   .object({ uz: z.string().trim().max(80).default(''), ru: z.string().trim().max(80).default('') })
@@ -82,6 +92,8 @@ export function settingsRoutes(app: FastifyInstance, db: DB) {
       askGuests: askGuestsOf(t.settings),
       blindClose: blindCloseOf(t.settings),
       managerPin: managerPinOf(t.settings),
+      billAlertMinutes: billAlertOf(t.settings),
+      openingCheck: openingCheckOf(t.settings),
     }
   }
 

@@ -939,6 +939,14 @@ async function smokeReceipt(js, until, shot) {
   r.printed = !!(await waitFor(async () => jobs.length > 0, 20_000))
   if (shots) jobs.forEach((job, i) => fs.writeFileSync(path.join(shots, `receipt-from-pos-${i}.png`), rasterToPng(job)))
   await shot(win, 'receipt-order')
+  // Тот же счёт ещё раз: на бумаге появляется ещё одна чёрная полоса — «КОПИЯ».
+  const first = jobs.length
+  const black = (job) => rasterRows(job).filter((row) => row.filter((b) => b === 0xff).length > 45).length
+  await until(win, "!document.querySelector('.rail-print').disabled")
+  await js(win, "document.querySelector('.rail-print').click()")
+  r.copyPrinted = !!(await waitFor(async () => jobs.length > first, 20_000))
+  r.copyMarked = black(jobs.at(-1)) > black(jobs[first - 1]) + 5
+  if (shots) fs.writeFileSync(path.join(shots, 'receipt-copy.png'), rasterToPng(jobs.at(-1)))
   // Чёрная полоса «ИТОГО» есть только в «Современном»: ищем строку точек почти целиком чёрную.
   r.newLook = jobs.some((job) => rasterRows(job).some((row) => row.filter((b) => b === 0xff).length > 45))
   fakeUsb = null
@@ -1088,6 +1096,26 @@ async function smokeGuard(js, until, shot) {
   await js(panelWin, "[...document.querySelectorAll('label')].find((l) => l.textContent.includes('Лимит скидки')).scrollIntoView({ block: 'center' })")
   await shot(panelWin, 'guard-8-role')
   await pin('4321')
+  // Смену закрыли с одной суммой, открывают с другой: касса спрашивает причину.
+  await api("await call('POST', '/shift/close', { countedCash: 500000 })")
+  await win.loadURL(LOCAL_URL)
+  await until(win, "!!document.querySelector('.pin-pad') || !!document.querySelector('form .btn.close')")
+  if (await js(win, "!!document.querySelector('.pin-pad')")) await js(win, "for (const d of '4321') [...document.querySelectorAll('.pin-pad button')].find((b) => b.textContent.trim() === d).click()")
+  await until(win, "!!document.querySelector('form .btn.close')")
+  await type('form input', 0, '300000')
+  await js(win, "document.querySelector('form').requestSubmit()")
+  r.openingAsks = !!(await until(win, "document.querySelectorAll('form input').length === 2 && document.querySelector('form .btn.close').disabled"))
+  await type('form input', 1, 'Отдали владельцу')
+  await shot(win, 'guard-9-opening')
+  await js(win, "document.querySelector('form').requestSubmit()")
+  r.openingDone = !!(await until(win, "!document.querySelector('form') && !!document.querySelector('header button.ico')"))
+  await panelWin.loadURL(LOCAL_URL + '/panel/reports')
+  await until(panelWin, "[...document.querySelectorAll('button')].some((b) => b.textContent === 'Подозрительные')")
+  await js(panelWin, "[...document.querySelectorAll('button')].find((b) => b.textContent === 'Подозрительные').click()")
+  r.report = !!(await until(panelWin, "document.body.innerText.includes('Отдали владельцу') && document.body.innerText.includes('Копия счёта')"))
+  await shot(panelWin, 'guard-10-suspicious')
+  await js(win, "document.querySelector('header button.ico').click()")
+  await until(win, "!!document.querySelector('.cp-tile')")
   r.ok = Object.values(r).every(Boolean)
   return r
 }

@@ -297,14 +297,17 @@ export function ShiftGate() {
   const { t, can, fail, reloadBoot, logout, boot } = useApp()
   const [cash, setCash] = useState('')
   const [busy, setBusy] = useState(false)
+  /** Сумма не сошлась с остатком прошлой смены: null — ещё не спрашивали причину */
+  const [reason, setReason] = useState<string | null>(null)
 
   async function open(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     try {
-      await api('/pos/shift/open', { method: 'POST', body: { openingCash: Number(cash) || 0 } })
+      await api('/pos/shift/open', { method: 'POST', body: { openingCash: Number(cash) || 0, check: true, ...(reason?.trim() ? { reason: reason.trim() } : {}) } })
       await reloadBoot()
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'opening_differs') return setReason((r) => r ?? '')
       fail(err)
       // Смену мог открыть кто-то с другой кассы — перечитываем состояние.
       await reloadBoot()
@@ -332,10 +335,24 @@ export function ShiftGate() {
                 autoFocus
                 placeholder="0"
                 value={cash}
-                onChange={(e) => setCash(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                onChange={(e) => {
+                  setCash(e.target.value.replace(/\D/g, '').slice(0, 12))
+                  setReason(null)
+                }}
               />
             </label>
-            <button className="btn close wide" disabled={busy}>
+            {reason !== null && (
+              <>
+                <div className="err" role="alert">
+                  {t('openingDiffers')}
+                </div>
+                <label className="field">
+                  <span>{t('approveReason')}</span>
+                  <input className="input" autoFocus maxLength={200} placeholder={t('approveReasonHint')} value={reason} onChange={(e) => setReason(e.target.value)} />
+                </label>
+              </>
+            )}
+            <button className="btn close wide" disabled={busy || (reason !== null && !reason.trim())}>
               {t('openShift')}
             </button>
           </>

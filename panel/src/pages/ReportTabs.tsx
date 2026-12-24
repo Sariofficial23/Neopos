@@ -240,6 +240,7 @@ export function HistoryReport({ period }: { period: Period }) {
         return `${name}: ${sum(d.from)} → ${sum(d.to)}`
       case 'item.discount':
         return [name, d.kind === 'percent' ? `${String(d.value)}%` : '', d.amount ? `−${sum(d.amount)}` : ''].filter(Boolean).join(' · ')
+      case 'item.remove':
       case 'item.comp':
       case 'item.uncomp':
         return [name, sum(d.total)].filter(Boolean).join(' · ')
@@ -261,6 +262,7 @@ export function HistoryReport({ period }: { period: Period }) {
       case 'receipt.refund':
       case 'receipt.reopen':
       case 'receipt.bill':
+      case 'receipt.reprint':
         return sum(d.total)
       default:
         return ''

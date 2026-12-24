@@ -50,6 +50,15 @@ const T = {
     risk: { high: 'высокий риск', medium: 'средний риск', low: 'низкий риск' } as Record<string, string>,
     stands: 'заметно больше остальных',
     kinds: {
+      open_diff: 'смена начата с другой суммой',
+      cash_over: 'взято из кассы больше, чем было',
+      bill_late: 'счёт выдан, оплаты нет',
+      card_diff: 'расхождение по карте',
+      debt: 'закрытие в долг',
+      reprint: 'повторная печать чека',
+      unsent: 'позиция стёрта до кухни',
+      cash_out: 'расход из кассы',
+      bill_again: 'повторная печать счёта',
       void_after_bill: 'удаление после счёта',
       unpaid: 'закрытие без оплаты',
       service_down: 'снижение обслуживания',
@@ -98,6 +107,15 @@ const T = {
     risk: { high: 'yuqori xavf', medium: 'o‘rta xavf', low: 'past xavf' } as Record<string, string>,
     stands: 'boshqalardan ancha ko‘p',
     kinds: {
+      open_diff: 'smena boshqa summa bilan ochilgan',
+      cash_over: 'kassadagidan ko‘p pul olingan',
+      bill_late: 'hisob berilgan, to‘lov yo‘q',
+      card_diff: 'karta farqi',
+      debt: 'qarzga yopish',
+      reprint: 'chekni qayta chop etish',
+      unsent: 'oshxonaga yuborilmasdan o‘chirilgan taom',
+      cash_out: 'kassadan xarajat',
+      bill_again: 'hisobni qayta chop etish',
       void_after_bill: 'hisobdan keyin o‘chirish',
       unpaid: 'to‘lovsiz yopish',
       service_down: 'xizmat haqini kamaytirish',
@@ -124,7 +142,7 @@ const T = {
 }
 
 /** Порядок действий в строке сотрудника — от самого опасного. */
-const KIND_ORDER = ['void_after_bill', 'cash_diff', 'unpaid', 'refund', 'reopen', 'price_down', 'service_down', 'discount', 'comp', 'unlock', 'void']
+const KIND_ORDER = ['void_after_bill', 'cash_diff', 'card_diff', 'open_diff', 'cash_over', 'unpaid', 'bill_late', 'refund', 'reopen', 'price_down', 'service_down', 'discount', 'debt', 'reprint', 'unsent', 'comp', 'unlock', 'void', 'cash_out', 'bill_again']
 
 export function writeDigest(f: DigestFacts, lang: Lang): string {
   const t = T[lang]

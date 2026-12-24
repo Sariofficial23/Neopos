@@ -8,6 +8,14 @@ import { ReceiptsScreen } from './Receipts'
 
 const stickers: Partial<Record<string, string>> = { takeaway: takeawaySticker, delivery: deliverySticker }
 
+/** «Счёт выдан»; если оплаты нет слишком долго — красным, со временем. */
+export function BillTag({ r, className }: { r: OpenReceipt; className: string }) {
+  const { boot, t } = useApp()
+  const limit = boot.billAlertMinutes ?? 0
+  const late = limit > 0 && (r.billMinutes ?? 0) >= limit
+  return <span className={`${className} ${late ? 'alert' : ''}`} title={late ? t('billLateFull') : undefined}>{late ? `⚠ ${t('billLate')} ${r.billMinutes} ${t('min')}` : `✓ ${t('billPrintedTag')}`}</span>
+}
+
 /**
  * Зал, как в Clopos: в верхней панели — вкладки залов, «Новый заказ», «Чеки» и меню;
  * столы — плоские плитки: серые свободные, фиолетовые занятые (официант и сумма).
@@ -117,6 +125,8 @@ export function Hall({ onOpen, onMenu, hallId, setHallId }: { hallId: string; se
               const r = byTable.get(tb.id)
               const many = tableReceipts.get(tb.id)?.length ?? 0
               const tableTotal = (tableReceipts.get(tb.id) ?? []).reduce((a, x) => a + x.total, 0)
+              // Из нескольких чеков стола показываем тот, который ждёт оплаты дольше всех.
+              const billed = (tableReceipts.get(tb.id) ?? []).filter((x) => x.billPrinted).sort((a, b) => (b.billMinutes ?? 0) - (a.billMinutes ?? 0))[0]
               // Стол занят чужим чеком, которого этот сотрудник не видит.
               const foreign = !r && busyTables.includes(tb.id)
               // Цвета как в Clopos: синий — мой стол, фиолетовый — другого сотрудника, красный — давно ничего не добавляли.
@@ -125,7 +135,7 @@ export function Hall({ onOpen, onMenu, hallId, setHallId }: { hallId: string; se
               return (
                 <button
                   key={tb.id}
-                  className={`table ${tb.shape === 'round' && planned ? 'round' : ''} ${r ? `busy ${late ? 'late' : mine ? 'mine' : ''} ${r.billPrinted ? 'bill' : ''}` : foreign ? 'other' : ''}`}
+                  className={`table ${tb.shape === 'round' && planned ? 'round' : ''} ${r ? `busy ${late ? 'late' : mine ? 'mine' : ''} ${billed ? 'bill' : ''}` : foreign ? 'other' : ''}`}
                   // Зал с планом из панели: стол стоит в своих клетках сетки.
                   style={planned ? { gridColumn: `${(tb.x ?? 0) + 1} / span ${tb.w ?? 2}`, gridRow: `${(tb.y ?? 0) + 1} / span ${tb.h ?? 2}` } : undefined}
                   // Свободный стол спрашивает число гостей, если это включено в настройках; занятый открывается сразу.
@@ -145,7 +155,7 @@ export function Hall({ onOpen, onMenu, hallId, setHallId }: { hallId: string; se
                           {many} {t('receiptsShort')}
                         </small>
                       )}
-                      {r.billPrinted && <span className="bill-tag">✓ {t('billPrintedTag')}</span>}
+                      {billed && <BillTag r={billed} className="bill-tag" />}
                     </>
                   )}
                   {foreign && <small>{t('occupied')}</small>}

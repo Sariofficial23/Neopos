@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import {
@@ -15,8 +15,8 @@ import { schema, type DB } from '../db/index.js'
 import { brandImages } from './brand.js'
 import { addCustomerOperation, cancelReceiptDebt, customerOf } from './customers.js'
 import { adjustStockForReceipt } from './supplies.js'
-import { approve, shareOf, wasBilled } from './approval.js'
-import { askGuestsOf, autoLogoutOf, blindCloseOf, dayStartOf } from './settings.js'
+import { approve, billMinutes, shareOf, wasBilled } from './approval.js'
+import { askGuestsOf, autoLogoutOf, billAlertOf, blindCloseOf, dayStartOf, openingCheckOf } from './settings.js'
 import { numberBase } from './sync.js'
 import { listPrinters } from './finance.js'
 
@@ -318,6 +318,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       printers: await listPrinters(db, tenantId),
       brand: await brandImages(db, tenantId),
       tableRedMinutes: Number((tenant.settings as Record<string, unknown>).tableRedMinutes ?? 0) || 0,
+      billAlertMinutes: billAlertOf(tenant.settings),
       dayStartHour: dayStartOf(tenant.settings),
       autoLogoutMinutes: autoLogoutOf(tenant.settings),
       askGuests: askGuestsOf(tenant.settings),
@@ -521,13 +522,31 @@ export function posRoutes(app: FastifyInstance, db: DB) {
 
   app.post('/api/pos/shift/open', pos, async (req) => {
     need(req, 'shift.open_close')
-    const { openingCash } = z.object({ openingCash: z.number().int().min(0).max(1e12) }).parse(req.body)
+    const { openingCash, check, reason } = z
+      .object({
+        openingCash: z.number().int().min(0).max(1e12),
+        /** Касса умеет спросить причину, если сумма не сошлась. Старая касса этого не присылает — смена просто откроется с пометкой. */
+        check: z.boolean().default(false),
+        reason: z.string().trim().max(200).nullish(),
+      })
+      .parse(req.body)
     const tenantId = req.auth.tenantId
     // Читаем до транзакции: внутри неё все запросы должны идти через tx, иначе
     // встроенная база (одно соединение) будет ждать саму себя.
     const branchId = await defaultBranch(tenantId)
     return db.transaction(async (tx) => {
       if (await openShift(tx, tenantId)) throw new HttpError(409, 'shift_already_open')
+      // Сколько наличных насчитали, закрывая прошлую смену: столько же должно лежать в кассе сейчас.
+      const [tenant] = await tx.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId))
+      const [last] = await tx
+        .select({ left: shifts.countedCash })
+        .from(shifts)
+        .where(and(eq(shifts.tenantId, tenantId), isNotNull(shifts.closedAt)))
+        .orderBy(desc(shifts.closedAt))
+        .limit(1)
+      const left = openingCheckOf(tenant.settings) ? (last?.left ?? null) : null
+      const differs = left !== null && left !== openingCash
+      if (differs && check && !reason) throw new HttpError(409, 'opening_differs')
       const [{ max }] = await tx
         .select({ max: sql<number>`greatest(coalesce(max(${shifts.number}), 0), ${numberBase('shift', tenantId)})::int`.mapWith(Number) })
         .from(shifts)
@@ -542,7 +561,13 @@ export function posRoutes(app: FastifyInstance, db: DB) {
           openingCash,
         })
         .returning()
-      await tx.insert(auditLog).values({ tenantId, userId: req.auth.userId, action: 'shift.open', data: { number: shift.number, openingCash } })
+      await tx.insert(auditLog).values({
+        tenantId,
+        userId: req.auth.userId,
+        action: 'shift.open',
+        suspicious: differs,
+        data: { number: shift.number, openingCash, ...(differs ? { previousCash: left, amount: openingCash - left, ...(reason ? { reason } : {}) } : {}) },
+      })
       return shift
     })
   })
@@ -687,6 +712,16 @@ export function posRoutes(app: FastifyInstance, db: DB) {
     return r
   }
 
+  /** Сколько полных минут прошло. */
+  const minutesSince = (at: Date) => Math.max(0, Math.floor((Date.now() - at.getTime()) / 60_000))
+
+  /** Обслуживание стало меньше после смены стола или способа продажи: сколько было, стало и сколько денег ушло. */
+  async function serviceLost(tx: Tx, was: { id: string; serviceBp: number; serviceAmount: number }) {
+    const [now] = await tx.select({ bp: receipts.serviceBp, amount: receipts.serviceAmount }).from(receipts).where(eq(receipts.id, was.id))
+    if (now.bp >= was.serviceBp || now.amount >= was.serviceAmount) return null
+    return { serviceFrom: was.serviceBp / 100, serviceTo: now.bp / 100, amount: was.serviceAmount - now.amount }
+  }
+
   const log = (tx: Tx, req: FastifyRequest, receiptId: string, action: string, data: Record<string, unknown> = {}, suspicious = false) =>
     tx.insert(auditLog).values({ tenantId: req.auth.tenantId, userId: req.auth.userId, receiptId, action, data, suspicious })
 
@@ -707,6 +742,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
         // Когда в чек последний раз добавляли позицию: по этому стол краснеет после простоя.
         lastItemAt: sql<string | null>`(select max(ri.created_at) from receipt_items ri where ri.receipt_id = ${receipts.id})`,
         openedAt: receipts.openedAt,
+        billMinutes: billMinutes(),
       })
       .from(receipts)
       .leftJoin(tables, eq(tables.id, receipts.tableId))
@@ -809,16 +845,17 @@ export function posRoutes(app: FastifyInstance, db: DB) {
   app.delete('/api/pos/receipts/:id', pos, async (req) => {
     const { id } = idParam.parse(req.params)
     return db.transaction(async (tx) => {
-      await loadOpen(tx, req, id, true)
+      const r = await loadOpen(tx, req, id, true)
       const sent = await tx
         .select({ id: receiptItems.id })
         .from(receiptItems)
         .where(and(eq(receiptItems.receiptId, id), sql`${receiptItems.sentAt} is not null`))
         .limit(1)
       if (sent.length) throw new HttpError(409, 'receipt_has_sent_items')
+      const [old] = await tx.select({ minutes: sql<number>`coalesce(floor(extract(epoch from now() - min(${receiptItems.createdAt})) / 60), 0)::int`.mapWith(Number) }).from(receiptItems).where(eq(receiptItems.receiptId, id))
       await tx.delete(receiptItems).where(eq(receiptItems.receiptId, id))
       await tx.update(receipts).set({ status: 'cancelled', closedAt: new Date(), subtotal: 0, total: 0, serviceAmount: 0, discountAmount: 0 }).where(eq(receipts.id, id))
-      await log(tx, req, id, 'receipt.cancel')
+      await log(tx, req, id, 'receipt.cancel', r.total > 0 ? { total: r.total, minutes: old.minutes } : {})
       return { ok: true }
     })
   })
@@ -887,6 +924,11 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       const [item] = await tx.select().from(receiptItems).where(and(eq(receiptItems.id, itemId), eq(receiptItems.receiptId, id)))
       if (!item || item.voidedAt) throw new HttpError(404, 'not_found')
       if (item.sentAt) throw new HttpError(409, 'item_already_sent')
+      // Кухня про эту позицию по программе не знает, но ей могли сказать устно — след остаётся всегда.
+      if (body.qty !== undefined && body.qty < item.qty) {
+        const less = item.qty - body.qty
+        await log(tx, req, id, 'item.remove', { itemId, name: item.name, qty: less, total: Math.round((item.total * less) / item.qty), minutes: minutesSince(item.createdAt) })
+      }
       if (body.qty === 0) {
         await tx.delete(receiptItems).where(eq(receiptItems.id, itemId))
       } else {
@@ -950,9 +992,42 @@ export function posRoutes(app: FastifyInstance, db: DB) {
         .set({ sentAt: new Date() })
         .where(and(eq(receiptItems.receiptId, id), isNull(receiptItems.sentAt), isNull(receiptItems.voidedAt)))
         .returning({ id: receiptItems.id })
+      // Тот же самый счёт ещё раз — это копия: её могут показать другому столу. Если в чек что-то добавили, счёт новый.
+      const [last] = await tx
+        .select({ data: auditLog.data })
+        .from(auditLog)
+        .where(and(eq(auditLog.receiptId, id), eq(auditLog.action, 'receipt.bill')))
+        .orderBy(desc(auditLog.createdAt))
+        .limit(1)
+      const copy = !!last && last.data.total === r.total && sent.length === 0
       await tx.update(receipts).set({ billPrinted: true }).where(eq(receipts.id, id))
-      await log(tx, req, id, 'receipt.bill', { total: r.total, reprint: r.billPrinted })
-      return { receipt: await fullReceipt(tx, req.auth.tenantId, id), sentIds: sent.map((s) => s.id) }
+      // Повторная печать не сбрасывает отсчёт «счёт выдан N минут назад».
+      await log(tx, req, id, 'receipt.bill', { total: r.total, reprint: r.billPrinted, copy, timer: !copy || !r.billPrinted })
+      return { receipt: await fullReceipt(tx, req.auth.tenantId, id), sentIds: sent.map((s) => s.id), copy }
+    })
+  })
+
+  /**
+   * Напечатать чек оплаченного счёта снова. Касса спрашивает разрешение здесь, поэтому печать всегда остаётся в истории.
+   * copy: false — при оплате чек не печатали, значит этот первый.
+   */
+  app.post('/api/pos/receipts/:id/reprint', pos, async (req) => {
+    const { id } = idParam.parse(req.params)
+    const tenantId = req.auth.tenantId
+    return db.transaction(async (tx) => {
+      const [r] = await tx.select().from(receipts).where(and(eq(receipts.id, id), eq(receipts.tenantId, tenantId)))
+      if (!r) throw new HttpError(404, 'not_found')
+      if (r.waiterId !== req.auth.userId && !can(req, 'receipt.see_all')) throw new HttpError(403, 'no_permission')
+      if (r.status !== 'closed') throw new HttpError(409, 'receipt_not_closed')
+      const [last] = await tx
+        .select({ action: auditLog.action, data: auditLog.data })
+        .from(auditLog)
+        .where(and(eq(auditLog.receiptId, id), inArray(auditLog.action, ['receipt.pay', 'receipt.close_unpaid', 'receipt.reprint'])))
+        .orderBy(desc(auditLog.createdAt))
+        .limit(1)
+      const copy = !(last && last.action !== 'receipt.reprint' && last.data.printed === false)
+      await log(tx, req, id, 'receipt.reprint', { total: r.total, copy })
+      return { copy }
     })
   })
 
@@ -1175,8 +1250,9 @@ export function posRoutes(app: FastifyInstance, db: DB) {
           .update(receipts)
           .set({ saleTypeId: type.id, ...(keepTable ? {} : { tableId: null, serviceBp: type.serviceBp }) })
           .where(eq(receipts.id, id))
-        await log(tx, req, id, 'receipt.sale_type', { from: prev?.name ?? null, to: type.name })
         await recalc(tx, id)
+        const lost = await serviceLost(tx, r)
+        await log(tx, req, id, 'receipt.sale_type', { from: prev?.name ?? null, to: type.name, ...lost }, !!lost)
       }
       return fullReceipt(tx, tenantId, id)
     })
@@ -1226,8 +1302,9 @@ export function posRoutes(app: FastifyInstance, db: DB) {
         .update(receipts)
         .set({ tableId, ...(target.serviceBp != null ? { serviceBp: target.serviceBp } : {}) })
         .where(eq(receipts.id, id))
-      await log(tx, req, id, 'receipt.move', { from: from?.name ?? null, to: target.name })
       await recalc(tx, id)
+      const lost = await serviceLost(tx, r)
+      await log(tx, req, id, 'receipt.move', { from: from?.name ?? null, to: target.name, ...lost }, !!lost)
       return fullReceipt(tx, tenantId, id)
     })
   })
@@ -1412,7 +1489,8 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       await recalc(tx, id)
       await tx.update(receipts).set({ status: 'closed', closedAt: new Date(), suspicious: true }).where(eq(receipts.id, id))
       await adjustStockForReceipt(tx, id, -1)
-      await log(tx, req, id, 'receipt.close_unpaid', { total: r.total, number: r0.number, ...okay }, true)
+      const { print } = z.object({ print: z.boolean().optional() }).parse(req.body ?? {})
+      await log(tx, req, id, 'receipt.close_unpaid', { total: r.total, number: r0.number, ...(print === undefined ? {} : { printed: print }), ...okay }, true)
       return { receipt: await fullReceipt(tx, tenantId, id) }
     })
   })
@@ -1427,6 +1505,8 @@ export function posRoutes(app: FastifyInstance, db: DB) {
           .array(z.object({ methodId: z.string().uuid(), amount: z.number().int().min(1).max(1e12) }))
           .min(1)
           .max(10),
+        /** Печатает ли касса чек сразу. Нет — первая печать из «Чеков» будет не копией. */
+        print: z.boolean().optional(),
       })
       .parse(req.body)
     need(req, 'receipt.pay')
@@ -1478,17 +1558,21 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       if (rows.length) await tx.insert(payments).values(rows)
       // Всё, что закрыто способом «Баланс клиента», списывается с его счёта: не хватает денег — это долг.
       const onBalance = rows.filter((p) => kindOf.get(p.methodId) === 'balance').reduce((s, p) => s + p.amount, 0)
+      let debt: { debt: number; customer: string } | null = null
       if (onBalance > 0) {
         if (!r.customerId) throw new HttpError(409, 'customer_required')
         const customer = await customerOf(tx, tenantId, r.customerId, true)
         // Своими деньгами на счёте клиент платит всегда; уйти в минус — это долг, на него нужно право.
-        if (customer.balance < onBalance) need(req, 'receipt.debt')
+        if (customer.balance < onBalance) {
+          need(req, 'receipt.debt')
+          debt = { debt: onBalance - Math.max(0, customer.balance), customer: customer.name }
+        }
         await addCustomerOperation(tx, req.auth, { customerId: r.customerId, kind: 'receipt', amount: -onBalance, receiptId: id, receiptNumber: r.number, shiftId: r.shiftId })
       }
       await tx.update(receipts).set({ status: 'closed', closedAt: new Date() }).where(eq(receipts.id, id))
       // Товары с учётом остатка списываются в момент оплаты.
       await adjustStockForReceipt(tx, id, -1)
-      await log(tx, req, id, 'receipt.pay', { total: r.total, paid, change, number: r0.number, ...okay })
+      await log(tx, req, id, 'receipt.pay', { total: r.total, paid, change, number: r0.number, ...(body.print === undefined ? {} : { printed: body.print }), ...debt, ...okay })
       return { receipt: await fullReceipt(tx, tenantId, id), change }
     })
   })

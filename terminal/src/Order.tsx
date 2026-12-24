@@ -187,9 +187,9 @@ export function Order({ queue, receipt, setReceipt, onBack }: Props) {
   async function bill() {
     setBusy(true)
     await enqueue(async () => {
-      const res = await api<{ receipt: Receipt; sentIds: string[] }>(`${base}/bill`, { method: 'POST' })
+      const res = await api<{ receipt: Receipt; sentIds: string[]; copy?: boolean }>(`${base}/bill`, { method: 'POST' })
       setReceipt(res.receipt)
-      printOut([...kitchen(res.receipt, new Set(res.sentIds)), guestReceipt(res.receipt, boot, lang, { final: false })])
+      printOut([...kitchen(res.receipt, new Set(res.sentIds)), guestReceipt(res.receipt, boot, lang, { final: false, copy: res.copy })])
     })
     setBusy(false)
   }
