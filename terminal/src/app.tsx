@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, device, session, setSessionLostHandler, type Boot, type Lang, type Receipt } from './api'
 import { Activate, Pin, ShiftGate } from './Auth'
+import { useCardScan } from './card'
 import { ApproveDialog, type Approval, type ApprovalAsk } from './Approve'
 import { NetStatus, useDeviceInfo, useTerminalPing, useVenuePhoto } from './Brand'
 import { useAutoUpdate } from './update'
@@ -33,7 +34,7 @@ const Ctx = createContext<AppCtx>(null!)
 export const useApp = () => useContext(Ctx)
 
 /** Ответы сервера, после которых открывается (или остаётся открытым) окно подтверждения. */
-const APPROVAL_CODES = ['approval_required', 'reason_required', 'bad_approve_pin', 'approver_no_rights']
+const APPROVAL_CODES = ['approval_required', 'reason_required', 'bad_approve_pin', 'bad_card', 'card_required', 'approver_no_rights']
 
 const LANG_KEY = 'neopos.pos.lang'
 /** Через сколько минут бездействия касса снова спрашивает ПИН-код. */
@@ -83,6 +84,9 @@ export function App() {
       /* нет хранилища */
     }
   }
+
+  // Карту приложили, когда касса уже открыта: номер с Enter не должен подтвердить оплату или форму на экране.
+  useCardScan(!!token && !ask, () => undefined)
 
   const showAsk = useCallback((next: ApprovalAsk | null) => {
     askRef.current = next

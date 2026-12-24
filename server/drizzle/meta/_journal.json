@@ -148,6 +148,13 @@
       "when": 1798094255313,
       "tag": "0020_stock_recipes",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798107040955,
+      "tag": "0021_staff_card",
+      "breakpoints": true
     }
   ]
 }

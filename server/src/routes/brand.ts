@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, isNotNull } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { HttpError, makeAuthGuards } from '../auth.js'
@@ -88,6 +88,8 @@ export function brandRoutes(app: FastifyInstance, db: DB) {
       .innerJoin(roles, eq(roles.id, users.roleId))
       .where(and(eq(users.tenantId, device.tid), eq(roles.isOwner, true)))
       .limit(1)
-    return { venue: tenant.name, lang: owner?.lang ?? 'uz', ...(await brandImages(db, device.tid)) }
+    // Есть ли у кого-нибудь карта: экран входа подскажет, что её можно приложить.
+    const [card] = await db.select({ id: users.id }).from(users).where(and(eq(users.tenantId, device.tid), isNotNull(users.cardHash), eq(users.active, true))).limit(1)
+    return { venue: tenant.name, cards: !!card, lang: owner?.lang ?? 'uz', ...(await brandImages(db, device.tid)) }
   })
 }

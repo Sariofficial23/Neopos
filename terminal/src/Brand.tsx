@@ -5,7 +5,7 @@ import type { Key } from './i18n'
 import type { SyncState } from './print'
 
 /** Что показывает экран ПИН-кода до входа: название, логотип и фото заведения, язык владельца. */
-export type DeviceInfo = { venue: string; lang: Lang; logo: string | null; photo: string | null }
+export type DeviceInfo = { venue: string; lang: Lang; logo: string | null; photo: string | null; cards?: boolean }
 
 const INFO_KEY = 'neopos.device.info'
 

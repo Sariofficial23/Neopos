@@ -1175,6 +1175,113 @@ async function smokeStock(js, until, shot) {
   return r
 }
 
+/** Вход по карте: считыватель — это очень быстрая клавиатура, поэтому нажимаем настоящие клавиши. */
+async function smokeCard(js, until, shot) {
+  const r = {}
+  const scan = async (w, code, enter = true) => {
+    w.webContents.focus()
+    for (const c of code) {
+      w.webContents.sendInputEvent({ type: 'keyDown', keyCode: c })
+      w.webContents.sendInputEvent({ type: 'char', keyCode: c })
+      w.webContents.sendInputEvent({ type: 'keyUp', keyCode: c })
+      await sleep(8)
+    }
+    if (enter) for (const type of ['keyDown', 'char', 'keyUp']) w.webContents.sendInputEvent({ type, keyCode: 'Enter' })
+    await sleep(300)
+  }
+  const kassa = (body) => js(win, `(async () => { const call = (m, p, b) => fetch('/api/pos' + p, { method: m, headers: { ...(b ? { 'Content-Type': 'application/json' } : {}), Authorization: 'Bearer ' + sessionStorage.getItem('neopos.pos.session') }, body: b ? JSON.stringify(b) : undefined }).then((x) => x.json()); ${body} })()`)
+  const leave = async () => {
+    await js(win, "document.querySelector('.session-bar button').click()")
+    await until(win, "!!document.querySelector('.pin-pad') && !document.querySelector('.session-bar')")
+  }
+  const name = (n) => until(win, `document.querySelector('.session-name')?.textContent === '${n}'`)
+  const button = (text) => `[...document.querySelectorAll('button')].find((b) => b.textContent.includes('${text}'))`
+  const click = async (w, text) => {
+    await until(w, `!!${button(text)}`)
+    await js(w, `${button(text)}.click()`)
+  }
+  await panelWin.loadURL(LOCAL_URL + '/panel/staff')
+  const bind = async (row, code) => {
+    await until(panelWin, `!!${row}?.querySelector('button')`)
+    await js(panelWin, `${row}.querySelector('button').click()`)
+    await click(panelWin, 'Привязать карту')
+    await until(panelWin, "document.querySelector('[data-card]').innerText.includes('Приложите карту')")
+    await scan(panelWin, code)
+    const read = await js(panelWin, "document.querySelector('[data-card]')?.innerText.includes('Карта прочитана') === true")
+    const clean = await js(panelWin, `!document.querySelector('[role=dialog] input').value.includes('${code.slice(0, 4)}')`)
+    await shot(panelWin, 'card-1-bind')
+    await js(panelWin, "document.querySelector('[role=dialog] form').requestSubmit()")
+    return read && clean && !!(await until(panelWin, `!document.querySelector('[role=dialog]') && ${row}.textContent.includes('✓')`))
+  }
+  const cashier = "[...document.querySelectorAll('tbody tr')].find((x) => x.textContent.includes('Кассир Проба'))"
+  const boss = "document.querySelector('tbody tr')"
+  r.bound = await bind(cashier, 'A1B2C3D4')
+  r.ownerBound = await bind(boss, '0012345678')
+  await leave()
+  await win.loadURL(LOCAL_URL)
+  r.hint = !!(await until(win, "document.querySelector('.pin-hint')?.textContent.includes('Приложите карту')"))
+  await shot(win, 'card-2-login')
+  await scan(win, '9998887776')
+  r.unknown = !!(await until(win, "document.querySelector('.pin-body .err').textContent.includes('ни к кому не привязана')"))
+  await js(win, "for (const d of '3333') [...document.querySelectorAll('.pin-pad button')].find((b) => b.textContent.trim() === d).click()")
+  r.pinOff = !!(await until(win, "document.querySelector('.pin-body .err').textContent.includes('ПИН-код отключён')"))
+  // Считыватель без Enter и с буквами
+  await scan(win, 'A1B2C3D4', false)
+  r.login = !!(await name('Кассир Проба'))
+  await leave()
+  await scan(win, 'A1B2C3D4')
+  r.loginEnter = !!(await name('Кассир Проба'))
+  // Карту приложили на экране оплаты: чек не должен закрыться сам.
+  if (!r.loginEnter) return { ...r, ok: false }
+  const id = await kassa("const boot = await call('GET', '/bootstrap'); const c = await call('POST', '/receipts', {}); await call('POST', '/receipts/' + c.id + '/items', { productId: boot.products[0].id, qty: 1000 }); return c.id")
+  if (!(await js(win, "!!document.querySelector('.cp-tile')"))) await js(win, "document.querySelector('header button.ico').click()")
+  await click(win, 'Чеки')
+  await until(win, "!!document.querySelector('.rc-row')")
+  await js(win, "document.querySelector('.rc-row').click()")
+  await until(win, "!!document.querySelector('.rc-detail .btn.send')")
+  await js(win, "document.querySelector('.rc-detail .btn.send').click()")
+  await until(win, "!!document.querySelector('.order-work .btn.close')")
+  await js(win, "document.querySelector('.order-work .btn.close').click()")
+  await sleep(600)
+  await shot(win, 'card-3-pay')
+  await scan(win, '0012345678')
+  await sleep(500)
+  r.payNotTriggered = (await kassa(`return (await call('GET', '/receipts/${id}')).status`)) === 'open'
+  await kassa(`const f = await call('GET', '/receipts/${id}'); await call('POST', '/receipts/${id}/pay', { payments: [{ methodId: (await call('GET', '/bootstrap')).paymentMethods.find((m) => m.kind === 'cash').id, amount: f.total }] })`)
+  // Возврат: причину пишут в поле, карта владельца печатается туда же, но в причину не попадает.
+  await win.loadURL(LOCAL_URL)
+  await name('Кассир Проба')
+  if (!(await js(win, "!!document.querySelector('.cp-tile')"))) await js(win, "document.querySelector('header button.ico').click()")
+  await click(win, 'Чеки')
+  await sleep(600)
+  await js(win, "document.querySelectorAll('.rc .tabs button')[1].click()")
+  await sleep(800)
+  await js(win, "document.querySelector('.rc-row').click()")
+  await click(win, 'Возврат')
+  await until(win, "!!document.querySelector('.approve .pin-pad')")
+  await js(win, "document.querySelector('.approve input').focus()")
+  await scan(win, '0012345678')
+  r.waitsReason = !!(await until(win, "document.querySelector('.approve .ok')?.textContent.includes('Карта принята') && document.querySelector('.approve input').value === ''"))
+  await shot(win, 'card-4-approve')
+  await js(win, "(() => { const el = document.querySelector('.approve input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, 'Холодный плов'); el.dispatchEvent(new Event('input', { bubbles: true })); el.focus() })()")
+  await sleep(200)
+  await scan(win, '0012345678')
+  r.approved = !!(await until(win, "!document.querySelector('.approve')"))
+  await sleep(500)
+  const last = (await kassa(`return await call('GET', '/receipts/${id}/history')`)).at(-1)
+  r.reasonClean = last.data.reason === 'Холодный плов' && !!last.data.approvedBy
+  // Карту владельца отвязываем: дальше он входит ПИН-кодом.
+  await js(panelWin, `${boss}.querySelector('button').click()`)
+  await click(panelWin, 'Отвязать')
+  await js(panelWin, "document.querySelector('[role=dialog] form').requestSubmit()")
+  r.unbound = !!(await until(panelWin, `!document.querySelector('[role=dialog]') && !${boss}.textContent.includes('✓')`))
+  await leave()
+  await js(win, "for (const d of '4321') [...document.querySelectorAll('.pin-pad button')].find((b) => b.textContent.trim() === d).click()")
+  r.ownerPin = !!(await until(win, "!!document.querySelector('.session-bar') && !document.querySelector('.pin-pad')"))
+  r.ok = Object.values(r).every(Boolean)
+  return r
+}
+
 /** USB-принтер от кабеля до чека: появился в «Устройствах», пробная печать, настройка, чек, кабель вынули. */
 async function smokeUsb(js, until, shot) {
   const r = {}
@@ -1311,6 +1418,7 @@ async function smokeOffline() {
     out.waiter = await smokeWaiter(js, until, shot)
     out.guard = await smokeGuard(js, until, shot)
     out.stock = await smokeStock(js, until, shot)
+    out.card = await smokeCard(js, until, shot)
     // Копия: в папку компьютера и на «флешку»; окно показывает обе.
     const flash = fs.mkdtempSync(path.join(os.tmpdir(), 'neopos-flash-'))
     saveBackup({ extra: flash })
@@ -1343,7 +1451,7 @@ async function smokeOffline() {
     await stopServer()
     fs.rmSync(flash, { recursive: true, force: true })
     out.blocked = (fs.readFileSync(path.join(app.getPath('userData'), 'local-server.log'), 'utf8').match(/^BLOCKED/gm) ?? []).length
-    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.guests.ok && out.usb.ok && out.waiter.ok && out.guard.ok && out.stock.ok && out.receipt.ok && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
+    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.guests.ok && out.usb.ok && out.waiter.ok && out.guard.ok && out.stock.ok && out.card.ok && out.receipt.ok && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
   } catch (err) {
     out.ok = false
     out.error = String(err?.message || err)

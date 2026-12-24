@@ -62,6 +62,11 @@ export function legacyHashPin(tenantId: string, pin: string): string {
   return createHmac('sha256', getSecret()).update(`${tenantId}:${pin}`).digest('hex')
 }
 
+/** Карта сотрудника: в базе лежит только хеш, сам номер нигде не хранится и не показывается. */
+export function hashCard(tenantId: string, card: string): string {
+  return createHmac('sha256', pinKey(tenantId)).update(`${tenantId}:card:${card}`).digest('hex')
+}
+
 export type AuthContext = {
   userId: string
   tenantId: string

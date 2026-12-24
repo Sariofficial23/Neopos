@@ -1,18 +1,20 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
-import { checkThrottle, clearThrottle, hashPin, HttpError, legacyHashPin, noteFailure } from '../auth.js'
+import { checkThrottle, clearThrottle, HttpError, noteFailure } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
 import { ALL_PERMISSIONS } from '../permissions.js'
+import { assertCardNotNeeded, cardCode, findByKey, pinCode } from '../staffKey.js'
 import { managerPinOf } from './settings.js'
 
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0]
-const { users, roles, tenants, auditLog, receipts } = schema
+const { tenants, auditLog, receipts } = schema
 
-/** Чем кассир подтверждает опасное действие: причина словами и ПИН-код администратора или владельца. */
+/** Чем кассир подтверждает опасное действие: причина словами и ПИН-код или карта администратора либо владельца. */
 const body = z.object({
   reason: z.string().trim().min(2).max(200).optional(),
-  approvePin: z.string().regex(/^\d{4,6}$/).optional(),
+  approvePin: pinCode.optional(),
+  approveCard: cardCode.optional(),
 })
 export const approvalOf = (req: FastifyRequest) => body.parse(req.body ?? {})
 
@@ -26,7 +28,7 @@ export const shareOf = (off: number, gross: number) => (gross > 0 ? Math.max(0, 
  * Возвращает то, что нужно записать в журнал: причину и кто разрешил.
  */
 export async function approve(tx: Tx, req: FastifyRequest, need: { perm: string; percent?: number; reason?: boolean }) {
-  const { reason, approvePin } = approvalOf(req)
+  const { reason, approvePin, approveCard } = approvalOf(req)
   const { tenantId, role } = req.auth
   let pinNeeded: boolean
   if (need.percent !== undefined) pinNeeded = need.percent > role.maxDiscount
@@ -35,7 +37,7 @@ export async function approve(tx: Tx, req: FastifyRequest, need: { perm: string;
     const [t] = await tx.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId))
     pinNeeded = managerPinOf(t?.settings)
   }
-  if (pinNeeded && !approvePin) throw new HttpError(403, 'approval_required')
+  if (pinNeeded && !approvePin && !approveCard) throw new HttpError(403, 'approval_required')
   if ((need.reason ?? pinNeeded) && !reason) throw new HttpError(400, 'reason_required')
 
   let approvedBy: string | undefined
@@ -43,16 +45,14 @@ export async function approve(tx: Tx, req: FastifyRequest, need: { perm: string;
     // Свой счётчик ошибок: вход под своим ПИН-кодом не должен обнулять подбор чужого.
     const key = `approve:${req.user.did ?? req.auth.userId}`
     checkThrottle(key)
-    const [who] = await tx
-      .select({ name: users.name, role: roles })
-      .from(users)
-      .innerJoin(roles, eq(roles.id, users.roleId))
-      .where(and(eq(users.tenantId, tenantId), inArray(users.pinHash, [hashPin(tenantId, approvePin!), legacyHashPin(tenantId, approvePin!)]), eq(users.active, true), isNull(users.deletedAt)))
+    const by = approveCard ? { card: approveCard } : { pin: approvePin }
+    const who = await findByKey(tx, tenantId, by)
     if (!who) {
       noteFailure(key)
       // Не 401: иначе касса решит, что закончилась сессия самого кассира.
-      throw new HttpError(403, 'bad_approve_pin')
+      throw new HttpError(403, approveCard ? 'bad_card' : 'bad_approve_pin')
     }
+    await assertCardNotNeeded(tx, tenantId, by, who.user, 403)
     const perms = who.role.isOwner ? ALL_PERMISSIONS : who.role.permissions
     const allowed = (who.role.isOwner || who.role.panelAccess) && perms.includes(need.perm) && (need.percent === undefined || who.role.isOwner || need.percent <= who.role.maxDiscount)
     if (!allowed) {
@@ -60,7 +60,7 @@ export async function approve(tx: Tx, req: FastifyRequest, need: { perm: string;
       throw new HttpError(403, 'approver_no_rights')
     }
     clearThrottle(key)
-    approvedBy = who.name
+    approvedBy = who.user.name
   }
   return { ...(reason ? { reason } : {}), ...(approvedBy ? { approvedBy } : {}) }
 }

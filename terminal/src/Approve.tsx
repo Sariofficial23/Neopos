@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Boot, Lang } from './api'
+import { useCardScan } from './card'
 import { Dialog } from './Dialogs'
 import type { Key } from './i18n'
 
-/** Что приложить к повторному запросу: причина и ПИН-код администратора. */
-export type Approval = { reason?: string; approvePin?: string }
+/** Что приложить к повторному запросу: причина и ПИН-код или карта администратора. */
+export type Approval = { reason?: string; approvePin?: string; approveCard?: string }
 export type ApprovalAsk = {
   title: string
   note?: string
@@ -23,14 +24,32 @@ export type ApprovalAsk = {
 export function ApproveDialog({ ask, boot, lang, t }: { ask: ApprovalAsk; boot: Boot; lang: Lang; t: (k: Key) => string }) {
   const [reason, setReason] = useState(ask.initialReason)
   const [pin, setPin] = useState('')
+  /** Карту приложили раньше, чем написали причину */
+  const [card, setCard] = useState('')
+  const before = useRef(reason)
   const input = useRef<HTMLInputElement>(null)
-  const ready = (!ask.reason || reason.trim().length >= 2) && (!ask.pin || pin.length >= 4)
+  const ready = (!ask.reason || reason.trim().length >= 2) && (!ask.pin || !!card || pin.length >= 4)
   const chips = ask.reason ? boot.reasons.filter((r) => r.kind === (ask.reasonKind ?? 'void')) : []
 
   const submit = () => {
-    if (ready) ask.done({ ...(ask.reason ? { reason: reason.trim() } : {}), ...(ask.pin ? { approvePin: pin } : {}) })
+    if (ready) ask.done({ ...(ask.reason ? { reason: reason.trim() } : {}), ...(!ask.pin ? {} : card ? { approveCard: card } : { approvePin: pin }) })
   }
-  const press = (d: string) => setPin((v) => (v + d).slice(0, 6))
+  useCardScan(
+    ask.pin,
+    (code) => {
+      // Номер мог напечататься в поле причины — возвращаем её как была.
+      const text = before.current
+      setReason(text)
+      setPin('')
+      if (ask.reason && text.trim().length < 2) setCard(code)
+      else ask.done({ ...(ask.reason ? { reason: text.trim() } : {}), approveCard: code })
+    },
+    () => (before.current = reason),
+  )
+  const press = (d: string) => {
+    setCard('')
+    setPin((v) => (v + d).slice(0, 6))
+  }
 
   // Ловим клавиши раньше окон под этим: Esc не должен закрыть и их, а цифры — попасть в сумму оплаты.
   useEffect(() => {
@@ -70,7 +89,7 @@ export function ApproveDialog({ ask, boot, lang, t }: { ask: ApprovalAsk; boot: 
         )}
         {ask.pin && (
           <div className="approve-pin">
-            <div className="muted">{t('approvePin')}</div>
+            <div className={card ? 'ok' : 'muted'}>{card ? t('cardAccepted') : t('approvePin')}</div>
             <div className="pin-dots" aria-label={`${pin.length}`}>
               {Array.from({ length: Math.max(4, pin.length) }, (_, i) => (
                 <i key={i} className={i < pin.length ? 'on' : ''} />

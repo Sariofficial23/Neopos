@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type Role, type Staff } from '../api'
+import { useCardScan } from '../card'
 import { useI18n } from '../i18n'
 import { useSession } from '../session'
 import { Badge, ErrorNote, Field, Modal, Toggle } from '../ui'
@@ -15,6 +16,9 @@ type Draft = {
   lang: 'uz' | 'ru'
   active: boolean
   hadPin: boolean
+  /** Номер — привязать, null — отвязать, undefined — не менять */
+  card?: string | null
+  hadCard: boolean
   hadLogin: boolean
   salaryFixed: string
   salarySales: string
@@ -67,6 +71,7 @@ export function StaffPage() {
       lang: 'uz',
       active: true,
       hadPin: false,
+      hadCard: false,
       hadLogin: false,
       salaryFixed: '',
       salarySales: '',
@@ -87,6 +92,7 @@ export function StaffPage() {
       lang: s.lang,
       active: s.active,
       hadPin: s.hasPin,
+      hadCard: !!s.hasCard,
       hadLogin: !!s.login,
       salaryFixed: s.salaryFixed ? String(s.salaryFixed) : '',
       salarySales: pctText(s.salarySalesBp),
@@ -107,6 +113,7 @@ export function StaffPage() {
         login: draft.login || null,
         password: draft.password || null,
         pin: draft.pin || null,
+        card: draft.card,
         lang: draft.lang,
         active: draft.active,
         salaryFixed: Number(draft.salaryFixed) || 0,
@@ -163,6 +170,7 @@ export function StaffPage() {
                 <th className="px-4 py-3 font-medium">{t('phone')}</th>
                 <th className="px-4 py-3 font-medium">{t('login')}</th>
                 <th className="px-4 py-3 font-medium">{t('pin')}</th>
+                <th className="px-4 py-3 font-medium">{t('card')}</th>
                 <th className="px-4 py-3 font-medium">{t('status')}</th>
                 <th className="px-4 py-3" />
               </tr>
@@ -179,6 +187,7 @@ export function StaffPage() {
                   <td className="px-4 py-3 tabular-nums text-slate-600">
                     {s.pin ? <span className="font-medium tracking-widest text-slate-900">{s.pin}</span> : s.hasPin ? <span title={t('pinHiddenHint')}>••••</span> : '—'}
                   </td>
+                  <td className="px-4 py-3 text-slate-600">{s.hasCard ? <Badge tone="green">✓</Badge> : '—'}</td>
                   <td className="px-4 py-3">
                     <Badge tone={s.active ? 'green' : 'slate'}>{s.active ? t('active') : t('inactive')}</Badge>
                   </td>
@@ -254,6 +263,7 @@ export function StaffPage() {
                 onChange={(e) => up('pin', e.target.value.replace(/\D/g, ''))}
               />
             </Field>
+            <CardField value={draft.card} had={draft.hadCard} onChange={(v) => up('card', v)} />
             <div className="grid grid-cols-2 gap-3">
               <Field label={t('panelLogin')} hint={t('panelLoginHint')}>
                 <input
@@ -315,6 +325,47 @@ export function StaffPage() {
           </form>
         </Modal>
       )}
+    </div>
+  )
+}
+
+/** Привязка карты: нажали кнопку, приложили карту к считывателю. Сам номер не показываем и не храним. */
+function CardField({ value, had, onChange }: { value: string | null | undefined; had: boolean; onChange: (v: string | null | undefined) => void }) {
+  const { t } = useI18n()
+  const [waiting, setWaiting] = useState(false)
+  useCardScan(
+    waiting,
+    (card) => {
+      setWaiting(false)
+      onChange(card)
+    },
+    undefined,
+    true,
+  )
+  const bound = value ? true : value === null ? false : had
+  const text = waiting ? t('cardWait') : value ? t('cardReady') : value === null ? t('cardGone') : had ? t('cardBound') : t('cardHint')
+  return (
+    <div data-card>
+      <div className="mb-1 text-sm font-medium text-slate-700">{t('card')}</div>
+      <div className="flex flex-wrap items-center gap-2">
+        {/* После нажатия убираем фокус: считыватель не должен «нажать» кнопку своим Enter. */}
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={(e) => {
+            e.currentTarget.blur()
+            setWaiting((v) => !v)
+          }}
+        >
+          {waiting ? t('cancel') : bound ? t('cardReplace') : t('cardBind')}
+        </button>
+        {bound && !waiting && (
+          <button type="button" className="cursor-pointer px-2 text-sm font-medium text-red-600 hover:underline" onClick={() => onChange(had ? null : undefined)}>
+            {t('cardRemove')}
+          </button>
+        )}
+      </div>
+      <p className={`mt-1 text-xs ${waiting ? 'font-medium text-brand-600' : value ? 'font-medium text-emerald-700' : 'text-slate-500'}`}>{text}</p>
     </div>
   )
 }

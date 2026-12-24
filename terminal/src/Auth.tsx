@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCardScan } from './card'
 import { api, ApiError, device, type Lang } from './api'
 import { useApp } from './app'
 import { mediaUrl, NetStatus, type DeviceInfo } from './Brand'
@@ -132,15 +133,22 @@ export function Pin({
     window.location.reload()
   }
 
+  // Четыре цифры ждут чуть-чуть: вдруг это не пальцы, а начало номера карты.
+  const pinTimer = useRef(0)
+  /** Набранное сейчас: нажатия могут прийти быстрее, чем экран перерисуется */
+  const typed = useRef('')
+  typed.current = pin
+
   const submit = useCallback(
-    async (value: string) => {
+    async (key: { pin: string } | { card: string }) => {
+      window.clearTimeout(pinTimer.current)
       setBusy(true)
       try {
         if (exiting) {
-          await api('/pos/disconnect', { method: 'POST', body: { pin: value }, as: 'device' })
+          await api('/pos/disconnect', { method: 'POST', body: key, as: 'device' })
           return onDeviceLost()
         }
-        const res = await api<{ token: string }>('/pos/pin', { method: 'POST', body: { pin: value }, as: 'device' })
+        const res = await api<{ token: string }>('/pos/pin', { method: 'POST', body: key, as: 'device' })
         onToken(res.token)
       } catch (err) {
         const code = err instanceof ApiError ? err.code : 'internal'
@@ -160,21 +168,28 @@ export function Pin({
     (d: string) => {
       if (busy) return
       setError('')
-      setPin((cur) => {
-        if (cur.length >= 6) return cur
-        const next = cur + d
-        // Четыре цифры — самый частый случай, входим сразу; для более длинных кодов есть кнопка «OK».
-        if (next.length === PIN_LEN) window.setTimeout(() => void submit(next), 120)
-        return next
-      })
+      window.clearTimeout(pinTimer.current)
+      if (typed.current.length >= 6) return
+      const next = typed.current + d
+      typed.current = next
+      setPin(next)
+      // Четыре цифры — самый частый случай, входим сразу.
+      if (next.length === PIN_LEN) pinTimer.current = window.setTimeout(() => void submit({ pin: next }), 180)
     },
     [busy, submit],
   )
+  useCardScan(!lanOpen, (card) => {
+    window.clearTimeout(pinTimer.current)
+    setPin('')
+    setError('')
+    if (!busy) void submit({ card })
+  })
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Пока открыто окно «Локальная сеть», цифры идут в его поле, а не в ПИН-код входа.
       if (lanOpen) return
+      window.clearTimeout(pinTimer.current)
       if (/^\d$/.test(e.key)) press(e.key)
       else if (e.key === 'Backspace') setPin((p) => p.slice(0, -1))
     }
@@ -254,7 +269,7 @@ export function Pin({
 
         <div className="pin-body">
           <img className="pin-logo" src={`${import.meta.env.BASE_URL}brand/neopos.webp`} alt="NeoPos" />
-          <div className="pin-hint">{exiting ? t('exitPinHint') : t('enterPin')}</div>
+          <div className="pin-hint">{t(exiting ? 'exitPinHint' : info?.cards ? 'enterPinOrCard' : 'enterPin')}</div>
           <div className={`pin-dots ${shake ? 'shake' : ''}`} aria-label={`${pin.length}/${PIN_LEN}`}>
             {Array.from({ length: Math.max(PIN_LEN, pin.length) }, (_, i) => (
               <i key={i} className={i < pin.length ? 'on' : ''} />

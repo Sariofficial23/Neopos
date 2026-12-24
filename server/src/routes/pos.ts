@@ -5,7 +5,6 @@ import {
   checkThrottle,
   clearThrottle,
   hashPin,
-  legacyHashPin,
   HttpError,
   makeAuthGuards,
   noteFailure,
@@ -15,6 +14,7 @@ import { schema, type DB } from '../db/index.js'
 import { brandImages } from './brand.js'
 import { addCustomerOperation, cancelReceiptDebt, customerOf } from './customers.js'
 import { adjustStockForReceipt } from '../stock.js'
+import { assertCardNotNeeded, findByKey, staffKey } from '../staffKey.js'
 import { approve, billMinutes, shareOf, wasBilled } from './approval.js'
 import { askGuestsOf, autoLogoutOf, billAlertOf, blindCloseOf, dayStartOf, openingCheckOf } from './settings.js'
 import { numberBase } from './sync.js'
@@ -200,7 +200,8 @@ export function posRoutes(app: FastifyInstance, db: DB) {
   })
 
   app.post('/api/pos/pin', async (req) => {
-    const { pin } = z.object({ pin: z.string().regex(/^\d{4,6}$/) }).parse(req.body)
+    // ПИН-код или карта: { pin } либо { card }
+    const by = staffKey.parse(req.body)
     let device: { kind?: string; tid: string; did?: string }
     try {
       device = app.jwt.verify(String(req.headers.authorization ?? '').replace(/^Bearer /, ''))
@@ -219,27 +220,17 @@ export function posRoutes(app: FastifyInstance, db: DB) {
     // ПИН короткий, поэтому перебор ограничиваем на само устройство.
     const key = `pin:${terminal.id}`
     checkThrottle(key)
-    const [row] = await db
-      .select({ user: users, role: roles })
-      .from(users)
-      .innerJoin(roles, eq(roles.id, users.roleId))
-      .where(
-        and(
-          eq(users.tenantId, device.tid),
-          inArray(users.pinHash, [hashPin(device.tid, pin), legacyHashPin(device.tid, pin)]),
-          eq(users.active, true),
-          isNull(users.deletedAt),
-        ),
-      )
+    const row = await findByKey(db, device.tid, by)
     if (!row || !(row.role.isOwner || row.role.terminalAccess)) {
       noteFailure(key)
-      throw new HttpError(401, 'bad_pin')
+      throw new HttpError(401, by.card ? 'bad_card' : 'bad_pin')
     }
+    await assertCardNotNeeded(db, device.tid, by, row.user, 401)
     clearThrottle(key)
     // ПИН-код, сохранённый по-старому, при входе переводим на ключ заведения: так он заработает и без интернета.
     // Заодно запоминаем сам ПИН-код, если его ещё нет: владелец увидит его в списке сотрудников.
-    if (row.user.pinHash !== hashPin(device.tid, pin) || row.user.pin !== pin) {
-      await db.update(users).set({ pinHash: hashPin(device.tid, pin), pin }).where(eq(users.id, row.user.id))
+    if (by.pin && (row.user.pinHash !== hashPin(device.tid, by.pin) || row.user.pin !== by.pin)) {
+      await db.update(users).set({ pinHash: hashPin(device.tid, by.pin), pin: by.pin }).where(eq(users.id, row.user.id))
     }
     await db.update(terminals).set({ lastSeenAt: new Date() }).where(eq(terminals.id, terminal.id))
     return {
@@ -252,7 +243,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
    * или администратора: официант отвязать кассу не может.
    */
   app.post('/api/pos/disconnect', async (req) => {
-    const { pin } = z.object({ pin: z.string().regex(/^[0-9]{4,6}$/) }).parse(req.body)
+    const by = staffKey.parse(req.body)
     let device: { kind?: string; tid: string; did?: string }
     try {
       device = app.jwt.verify(String(req.headers.authorization ?? '').replace(/^Bearer /, ''))
@@ -263,15 +254,12 @@ export function posRoutes(app: FastifyInstance, db: DB) {
     if (device.kind !== 'device' || !device.did) return { ok: true }
     const key = 'pin:' + device.did
     checkThrottle(key)
-    const [row] = await db
-      .select({ role: roles })
-      .from(users)
-      .innerJoin(roles, eq(roles.id, users.roleId))
-      .where(and(eq(users.tenantId, device.tid), inArray(users.pinHash, [hashPin(device.tid, pin), legacyHashPin(device.tid, pin)]), eq(users.active, true), isNull(users.deletedAt)))
+    const row = await findByKey(db, device.tid, by)
     if (!row) {
       noteFailure(key)
-      throw new HttpError(401, 'bad_pin')
+      throw new HttpError(401, by.card ? 'bad_card' : 'bad_pin')
     }
+    await assertCardNotNeeded(db, device.tid, by, row.user, 401)
     clearThrottle(key)
     if (!row.role.isOwner && !row.role.panelAccess) throw new HttpError(403, 'no_permission')
     return { ok: true }

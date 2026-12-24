@@ -26,6 +26,7 @@ export type Settings = {
   askGuests: boolean
   blindClose: boolean
   managerPin: boolean
+  cardOnly: boolean
   billAlertMinutes: number
   openingCheck: boolean
   /** Меняется в разделе «Шаблон чека» */
@@ -136,6 +137,10 @@ export function SettingsPage() {
               <div>
                 <Toggle label={t('managerPin')} checked={form.managerPin} onChange={(v) => up('managerPin', v)} />
                 <p className="mt-1 px-3 text-xs text-slate-500">{t('managerPinHint')}</p>
+              </div>
+              <div>
+                <Toggle label={t('cardOnly')} checked={form.cardOnly} onChange={(v) => up('cardOnly', v)} />
+                <p className="mt-1 px-3 text-xs text-slate-500">{t('cardOnlyHint')}</p>
               </div>
               <div>
                 <Toggle label={t('openingCheck')} checked={form.openingCheck} onChange={(v) => up('openingCheck', v)} />

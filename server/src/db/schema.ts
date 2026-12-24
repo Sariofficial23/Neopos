@@ -96,6 +96,8 @@ export const users = pgTable(
      * Вход по-прежнему идёт по pinHash. У старых сотрудников заполняется при следующем входе на кассе.
      */
     pin: text('pin'),
+    /** HMAC от номера карты для входа на кассе */
+    cardHash: text('card_hash'),
     /** Зарплата: оклад в месяц (сум), процент от своих продаж и от обслуживания своих чеков (сотые доли процента) */
     salaryFixed: integer('salary_fixed').notNull().default(0),
     salarySalesBp: integer('salary_sales_bp').notNull().default(0),
@@ -108,6 +110,7 @@ export const users = pgTable(
   (t) => [
     uniqueIndex('users_login_uq').on(t.login),
     uniqueIndex('users_pin_uq').on(t.tenantId, t.pinHash),
+    uniqueIndex('users_card_uq').on(t.tenantId, t.cardHash),
     index('users_tenant_idx').on(t.tenantId),
   ],
 )

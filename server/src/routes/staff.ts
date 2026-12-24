@@ -1,9 +1,10 @@
 import { and, asc, count, eq, isNull, ne } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { hashPassword, hashPin, HttpError, makeAuthGuards } from '../auth.js'
+import { hashCard, hashPassword, hashPin, HttpError, makeAuthGuards } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
 import { sanitizePermissions } from '../permissions.js'
+import { cardCode } from '../staffKey.js'
 
 const idParam = z.object({ id: z.string().uuid() })
 
@@ -32,6 +33,8 @@ const staffBody = z.object({
     .string()
     .regex(/^\d{4,6}$/)
     .nullish(),
+  /** Карта для входа на кассе: номер — привязать, null — отвязать, не прислано — не менять */
+  card: cardCode.nullish(),
   lang: z.enum(['uz', 'ru']).default('uz'),
   active: z.boolean().default(true),
   /** Ставки зарплаты. Не переданы — не меняются (касса их не присылает). */
@@ -119,6 +122,7 @@ export function staffRoutes(app: FastifyInstance, db: DB) {
     isOwner: roles.isOwner,
     hasPin: users.pinHash,
     pin: users.pin,
+    hasCard: users.cardHash,
     salaryFixed: users.salaryFixed,
     salarySalesBp: users.salarySalesBp,
     salaryServiceBp: users.salaryServiceBp,
@@ -137,6 +141,7 @@ export function staffRoutes(app: FastifyInstance, db: DB) {
     return rows.map((r) => ({
       ...r,
       hasPin: r.hasPin != null,
+      hasCard: r.hasCard != null,
       pin: canSee && (!r.isOwner || req.auth.role.isOwner) ? r.pin : null,
       // Ставки зарплаты — тоже только тем, кто правит сотрудников.
       salaryFixed: canSee ? r.salaryFixed : 0,
@@ -171,6 +176,13 @@ export function staffRoutes(app: FastifyInstance, db: DB) {
     if (taken) throw new HttpError(409, 'pin_taken')
   }
 
+  async function cardHashOf(tenantId: string, card: string, exceptId?: string) {
+    const cardHash = hashCard(tenantId, card)
+    const [taken] = await db.select({ id: users.id }).from(users).where(and(eq(users.tenantId, tenantId), eq(users.cardHash, cardHash)))
+    if (taken && taken.id !== exceptId) throw new HttpError(409, 'card_taken')
+    return cardHash
+  }
+
   app.post('/api/staff', { preHandler: requirePerm('staff.edit') }, async (req) => {
     const body = staffBody.parse(req.body)
     const tenantId = req.auth.tenantId
@@ -192,6 +204,7 @@ export function staffRoutes(app: FastifyInstance, db: DB) {
         passwordHash: body.login && body.password ? await hashPassword(body.password) : null,
         pinHash,
         pin: body.pin || null,
+        cardHash: body.card ? await cardHashOf(tenantId, body.card) : null,
         lang: body.lang,
         active: body.active,
         salaryFixed: body.salaryFixed ?? 0,
@@ -245,6 +258,7 @@ export function staffRoutes(app: FastifyInstance, db: DB) {
       patch.pinHash = pinHash
       patch.pin = body.pin
     }
+    if (body.card !== undefined) patch.cardHash = body.card ? await cardHashOf(tenantId, body.card, id) : null
     await db.update(users).set(patch).where(eq(users.id, id))
     // Владелец сменил пароль сам — пароль, который видел администратор NeoPos, больше не действует.
     if (existing.role.isOwner && (body.password || !body.login)) {
@@ -284,10 +298,10 @@ export function staffRoutes(app: FastifyInstance, db: DB) {
       if (!req.auth.role.isOwner) throw new HttpError(403, 'forbidden')
       await assertAnotherOwner(tenantId, id)
     }
-    // Мягкое удаление: чеки сотрудника остаются в отчётах. Логин и ПИН освобождаются.
+    // Мягкое удаление: чеки сотрудника остаются в отчётах. Логин, ПИН и карта освобождаются.
     await db
       .update(users)
-      .set({ deletedAt: new Date(), active: false, login: null, passwordHash: null, pinHash: null, pin: null })
+      .set({ deletedAt: new Date(), active: false, login: null, passwordHash: null, pinHash: null, pin: null, cardHash: null })
       .where(eq(users.id, id))
     return { ok: true }
   })
