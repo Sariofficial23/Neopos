@@ -1305,6 +1305,7 @@ async function smokeRecovery(js, until, shot, code, password) {
   r.wrong = !!(await until(panelWin, "document.body.innerText.includes('Код неверный')"))
   await click('Кода нет — обратиться в NeoPos')
   r.request = /^([0-9A-Z]{4}-){13}[0-9A-Z]{4}$/.test(await until(panelWin, "document.querySelector('[data-recovery-request]')?.textContent.trim()"))
+  r.phone = await js(panelWin, "/^\\+998 \\d\\d \\d{3}-\\d\\d-\\d\\d$/.test(document.querySelector('[data-support-phone]')?.textContent.trim())")
   await shot(panelWin, 'recovery-3-support')
   await type('form input', '00000 00000')
   await send()

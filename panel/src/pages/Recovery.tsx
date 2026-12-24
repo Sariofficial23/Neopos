@@ -7,6 +7,9 @@ import { qr } from '../qr'
 import { useSession } from '../session'
 import { ErrorNote, Field } from '../ui'
 
+/** Телефон поддержки NeoPos: его видит владелец, который забыл пароль. */
+const SUPPORT_PHONE = '+998 99 362-49-04'
+
 const mono = 'font-mono tracking-wide uppercase'
 
 /** Новый код восстановления: показывается один раз. */
@@ -154,6 +157,9 @@ export function Recovery({ onBack }: { onBack: () => void }) {
       ) : (
         <>
           <p className="text-sm text-slate-600">{t('rcSupportHint')}</p>
+          <p data-support-phone className="text-center text-lg font-semibold whitespace-nowrap select-all">
+            {SUPPORT_PHONE}
+          </p>
           {request && <Qr text={`NEOPOS ${request}`} />}
           <div data-recovery-request className="rounded-lg bg-slate-50 p-3 text-center font-mono text-sm leading-6 font-semibold select-all">
             {request}
