@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AdminApp } from './admin/Admin'
 import './index.css'
+import { ClockGuard } from './ClockGuard'
 import { I18nProvider, useI18n } from './i18n'
 import { Layout } from './Layout'
 import { CustomersPage } from './pages/Customers'
@@ -74,11 +75,13 @@ createRoot(document.getElementById('root')!).render(
           <TgApp />
         </SessionProvider>
       ) : (
-        <SessionProvider>
-          <BrowserRouter basename={import.meta.env.BASE_URL}>
-            <App />
-          </BrowserRouter>
-        </SessionProvider>
+        <ClockGuard>
+          <SessionProvider>
+            <BrowserRouter basename={import.meta.env.BASE_URL}>
+              <App />
+            </BrowserRouter>
+          </SessionProvider>
+        </ClockGuard>
       )}
     </I18nProvider>
   </StrictMode>,

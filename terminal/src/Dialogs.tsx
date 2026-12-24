@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { api, money, type Receipt, type ShiftClosing, type ShiftSummary } from './api'
+import { api, money, serverNow, type Receipt, type ShiftClosing, type ShiftSummary } from './api'
 import { useApp } from './app'
 import type { Key } from './i18n'
 import { desktop, printSlips, shiftReport } from './print'
@@ -51,7 +51,7 @@ export function PrinterSetting() {
   }
 
   async function test() {
-    const now = new Date().toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent' })
+    const now = new Date(serverNow()).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent' })
     const err = await printSlips([
       `<section class="slip"><div class="c big">${boot.venue.replace(/[<>&"]/g, '')}</div><hr /><div class="c">${t('printerTestText')}</div><div class="c small">${now}</div></section>`,
     ])

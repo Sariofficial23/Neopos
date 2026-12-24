@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('neoposDesktop', {
   /** Проверить и установить новую версию программы → { status, version? } */
   ...(offline
     ? {
+        openClock: () => ipcRenderer.invoke('neopos:open-clock'),
         openPanel: () => ipcRenderer.invoke('neopos:open-panel'),
         backupStatus: () => ipcRenderer.invoke('neopos:backup-status'),
         backupNow: () => ipcRenderer.invoke('neopos:backup-now'),

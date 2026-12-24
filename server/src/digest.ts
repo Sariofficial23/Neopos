@@ -55,6 +55,7 @@ const T = {
       bill_late: 'счёт выдан, оплаты нет',
       card_diff: 'расхождение по карте',
       debt: 'закрытие в долг',
+      clock: 'перевод часов на компьютере',
       reprint: 'повторная печать чека',
       unsent: 'позиция стёрта до кухни',
       cash_out: 'расход из кассы',
@@ -112,6 +113,7 @@ const T = {
       bill_late: 'hisob berilgan, to‘lov yo‘q',
       card_diff: 'karta farqi',
       debt: 'qarzga yopish',
+      clock: 'kompyuter soatini o‘zgartirish',
       reprint: 'chekni qayta chop etish',
       unsent: 'oshxonaga yuborilmasdan o‘chirilgan taom',
       cash_out: 'kassadan xarajat',
@@ -142,7 +144,7 @@ const T = {
 }
 
 /** Порядок действий в строке сотрудника — от самого опасного. */
-const KIND_ORDER = ['void_after_bill', 'cash_diff', 'card_diff', 'open_diff', 'cash_over', 'unpaid', 'bill_late', 'refund', 'reopen', 'price_down', 'service_down', 'discount', 'debt', 'reprint', 'unsent', 'comp', 'unlock', 'void', 'cash_out', 'bill_again']
+const KIND_ORDER = ['clock', 'void_after_bill', 'cash_diff', 'card_diff', 'open_diff', 'cash_over', 'unpaid', 'bill_late', 'refund', 'reopen', 'price_down', 'service_down', 'discount', 'debt', 'reprint', 'unsent', 'comp', 'unlock', 'void', 'cash_out', 'bill_again']
 
 export function writeDigest(f: DigestFacts, lang: Lang): string {
   const t = T[lang]

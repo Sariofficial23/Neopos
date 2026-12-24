@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { HttpError, makeAuthGuards } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
+import { cardOnlyOf } from '../staffKey.js'
 import { printSettings, receiptStyle } from './pos.js'
 
 const body = z.object({
@@ -55,8 +56,6 @@ export const askGuestsOf = (settings: unknown) => (settings as Record<string, un
 /** Защита от воровства: обе настройки по умолчанию включены. */
 export const blindCloseOf = (settings: unknown) => (settings as Record<string, unknown> | null)?.blindClose !== false
 export const managerPinOf = (settings: unknown) => (settings as Record<string, unknown> | null)?.managerPin !== false
-/** ПИН-код сотрудника с картой не действует: по умолчанию включено. */
-export const cardOnlyOf = (settings: unknown) => (settings as Record<string, unknown> | null)?.cardOnly !== false
 export const openingCheckOf = (settings: unknown) => (settings as Record<string, unknown> | null)?.openingCheck !== false
 /** Счёт выдан, а оплаты нет: по умолчанию тревога через 30 минут. */
 export const billAlertOf = (settings: unknown) => {

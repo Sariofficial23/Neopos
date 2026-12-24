@@ -5,7 +5,7 @@ import { dateTime, type Period } from '../period'
 import { ErrorNote } from '../ui'
 import { Kpi } from './Reports'
 
-type Kind = 'void_after_bill' | 'void' | 'refund' | 'reopen' | 'price_down' | 'discount' | 'comp' | 'unlock' | 'cash_diff' | 'card_diff' | 'cancel' | 'unpaid' | 'service_down' | 'bill_late' | 'debt' | 'cash_over' | 'cash_out' | 'open_diff' | 'unsent' | 'bill_again' | 'reprint'
+type Kind = 'void_after_bill' | 'void' | 'refund' | 'reopen' | 'price_down' | 'discount' | 'comp' | 'unlock' | 'cash_diff' | 'card_diff' | 'cancel' | 'unpaid' | 'service_down' | 'bill_late' | 'debt' | 'cash_over' | 'cash_out' | 'open_diff' | 'unsent' | 'bill_again' | 'reprint' | 'clock'
 type UserRow = {
   userId: string | null
   name: string
@@ -32,7 +32,7 @@ type Case = {
 type Data = { byUser: UserRow[]; cases: Case[]; totalCases: number; totals: { voidAfterBill: number; refunds: number; comps: number; high: number } }
 
 /** Все виды случаев — от самого опасного к менее опасному. В таблице столбцы только тех, что были за период. */
-const KINDS: Kind[] = ['void_after_bill', 'cash_diff', 'card_diff', 'open_diff', 'cash_over', 'unpaid', 'refund', 'reopen', 'bill_late', 'price_down', 'discount', 'debt', 'service_down', 'reprint', 'unsent', 'comp', 'unlock', 'void', 'cash_out', 'bill_again']
+const KINDS: Kind[] = ['clock', 'void_after_bill', 'cash_diff', 'card_diff', 'open_diff', 'cash_over', 'unpaid', 'refund', 'reopen', 'bill_late', 'price_down', 'discount', 'debt', 'service_down', 'reprint', 'unsent', 'comp', 'unlock', 'void', 'cash_out', 'bill_again']
 const LEVEL_CLASS = { high: 'bg-red-100 text-red-700', medium: 'bg-amber-100 text-amber-800', low: 'bg-slate-100 text-slate-600' } as const
 
 /** Отчёт «Подозрительные действия»: кто из сотрудников и что именно делает чаще остальных. */
@@ -94,6 +94,8 @@ export function SuspiciousReport({ period }: { period: Period }) {
         return `${String(d.serviceFrom ?? d.from)}% → ${String(d.serviceTo ?? d.to)}%`
       case 'unsent':
         return [name, `${String(d.minutes)} ${t('minShort')}`].filter(Boolean).join(' · ')
+      case 'clock':
+        return `${dateTime(String(d.expected))} → ${dateTime(String(d.actual))}`
       case 'bill_late':
         return `${String(d.minutes)} ${t('ubAgo')}`
       case 'debt':

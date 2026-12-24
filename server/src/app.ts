@@ -7,6 +7,7 @@ import { ZodError } from 'zod'
 import { getSecret, HttpError } from './auth.js'
 import type { DB } from './db/index.js'
 import { isOffline } from './edition.js'
+import { clockGuard, type ClockSource } from './offline/clock.js'
 import { isLocalPeer } from './offline/lan.js'
 import { isLoopback } from './offline/network-guard.js'
 import { offlineRoutes } from './offline/routes.js'
@@ -29,7 +30,7 @@ import { reportRoutes } from './routes/reports.js'
 import { settingsRoutes } from './routes/settings.js'
 import { staffRoutes } from './routes/staff.js'
 
-export type AppOptions = { kassaDir?: string; panelDir?: string; /** Открытый ключ поддержки; свой — только в тестах */ supportKey?: string }
+export type AppOptions = { kassaDir?: string; panelDir?: string; /** Открытый ключ поддержки; свой — только в тестах */ supportKey?: string; /** Часы сервера; свои — только в тестах */ clock?: ClockSource }
 
 export async function buildApp(db: DB, opts: AppOptions = {}) {
   const offline = isOffline()
@@ -64,6 +65,8 @@ export async function buildApp(db: DB, opts: AppOptions = {}) {
     app.log.error(err)
     return reply.status(500).send({ error: 'internal' })
   })
+
+  if (offline) clockGuard(app, db, opts.clock)
 
   // commit — какая версия кода запущена (Render передаёт его сам); помогает понять, обновился ли сервер.
   app.get('/api/health', async () => ({ ok: true, commit: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? null }))

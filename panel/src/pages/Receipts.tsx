@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, money, type L10n } from '../api'
 import { useI18n, type Key } from '../i18n'
-import { dateTime, PeriodPicker, timeOnly, todayPeriod, type Period } from '../period'
+import { dateTime, PeriodPicker, timeOnly, usePeriod } from '../period'
 import { useUnpaidBills } from '../unpaid'
 import { Badge, ErrorNote, Modal, Segmented, Toggle } from '../ui'
 
@@ -40,7 +40,7 @@ const qtyText = (q: number) => (q % 1000 === 0 ? String(q / 1000) : (q / 1000).t
 
 export function ReceiptsPage() {
   const { t, tErr, lang } = useI18n()
-  const [period, setPeriod] = useState<Period>(todayPeriod)
+  const [period, setPeriod] = usePeriod()
   const [status, setStatus] = useState<'all' | Status>('closed')
   const [suspicious, setSuspicious] = useState(false)
   const [number, setNumber] = useState('')

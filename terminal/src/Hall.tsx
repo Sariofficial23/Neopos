@@ -1,7 +1,7 @@
 import takeawaySticker from './assets/takeaway.webp?inline'
 import deliverySticker from './assets/delivery.webp?inline'
 import { useCallback, useEffect, useState } from 'react'
-import { api, money, type OpenReceipt, type Receipt } from './api'
+import { api, money, serverNow, type OpenReceipt, type Receipt } from './api'
 import { useApp } from './app'
 import { Dialog } from './Dialogs'
 import { ReceiptsScreen } from './Receipts'
@@ -131,7 +131,7 @@ export function Hall({ onOpen, onMenu, hallId, setHallId }: { hallId: string; se
               const foreign = !r && busyTables.includes(tb.id)
               // Цвета как в Clopos: синий — мой стол, фиолетовый — другого сотрудника, красный — давно ничего не добавляли.
               const mine = r?.waiterId === boot.user.userId
-              const late = !!r && redMs > 0 && Date.now() - new Date(r.lastItemAt ?? r.openedAt).getTime() > redMs
+              const late = !!r && redMs > 0 && serverNow() - new Date(r.lastItemAt ?? r.openedAt).getTime() > redMs
               return (
                 <button
                   key={tb.id}

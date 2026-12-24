@@ -437,6 +437,13 @@ ipcMain.handle('neopos:open-panel', (e) => {
   return true
 })
 
+/** Окно Windows «Дата и время»: касса просит поставить настоящее время. */
+ipcMain.handle('neopos:open-clock', async (e) => {
+  if (!onMain(e)) return false
+  await shell.openExternal('ms-settings:dateandtime')
+  return true
+})
+
 // ───────────── Копии базы офлайн-версии ─────────────
 // Сервер отдаёт базу одним файлом: в «Документы» этого компьютера и в выбранную папку (обычно на флешке).
 

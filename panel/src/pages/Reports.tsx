@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Link } from 'react-router-dom'
 import { api, ApiError, money, type L10n } from '../api'
 import { useI18n } from '../i18n'
-import { dateTime, PeriodPicker, todayPeriod, type Period } from '../period'
+import { dateTime, NowLine, PeriodPicker, usePeriod, type Period } from '../period'
 import { ErrorNote, Segmented } from '../ui'
 import { HistoryReport, ProductsReport, SalaryReport } from './ReportTabs'
 import { AiSummary } from './AiSummary'
@@ -18,6 +18,7 @@ type Summary = {
     average: number
     cost: number
     profit: number
+    net: number
     noCostAmount: number
   }
   voids: { count: number; amount: number }
@@ -177,7 +178,7 @@ function Rank({
   )
 }
 
-function useSummary(period: Period) {
+function useSummary(period: Period, beat: number) {
   const { tErr } = useI18n()
   const [data, setData] = useState<Summary | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -193,15 +194,15 @@ function useSummary(period: Period) {
     return () => {
       stale = true
     }
-  }, [period, tErr])
+  }, [period, beat, tErr])
   return { data, error }
 }
 
 /** Главная страница панели: продажи за сегодня. */
 export function TodayTiles() {
   const { t } = useI18n()
-  const [period] = useState(todayPeriod)
-  const { data, error } = useSummary(period)
+  const [period, , beat] = usePeriod()
+  const { data, error } = useSummary(period, beat)
   if (error) return <ErrorNote text={error} />
   if (!data) return <div className="text-sm text-slate-500">{t('loading')}</div>
   return (
@@ -224,9 +225,9 @@ export function TodayTiles() {
 
 export function ReportsPage() {
   const { t, tErr, lang } = useI18n()
-  const [period, setPeriod] = useState<Period>(todayPeriod)
+  const [period, setPeriod, beat] = usePeriod()
   const [tab, setTab] = useState<'sales' | 'products' | 'salary' | 'shifts' | 'history' | 'suspicious' | 'ai'>('sales')
-  const { data, error } = useSummary(period)
+  const { data, error } = useSummary(period, beat)
   const [shifts, setShifts] = useState<ShiftRow[] | null>(null)
   const [shiftError, setShiftError] = useState<string | null>(null)
 
@@ -245,7 +246,7 @@ export function ReportsPage() {
     return () => {
       stale = true
     }
-  }, [tab, period, errText])
+  }, [tab, period, beat, errText])
 
   const oneDay = period.from === period.to
 
@@ -274,7 +275,10 @@ export function ReportsPage() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <h1 className="mb-5 text-2xl font-semibold">{t('navReports')}</h1>
+      <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h1 className="text-2xl font-semibold">{t('navReports')}</h1>
+        <NowLine />
+      </div>
       <div className="mb-3">
         <PeriodPicker value={period} onChange={setPeriod} />
       </div>
@@ -311,6 +315,8 @@ export function ReportsPage() {
                   value={money(data.totals.profit)}
                   hint={data.totals.revenue ? `${t('margin')}: ${Math.round((data.totals.profit / data.totals.revenue) * 100)}%` : undefined}
                 />
+                <Kpi label={t('cashExpense')} value={money(data.cash.expense)} />
+                <Kpi label={t('kNet')} value={money(data.totals.net)} hint={t('kNetHint')} />
                 <Kpi label={t('kDiscounts')} value={money(data.totals.discounts)} />
                 <Kpi label={t('kService')} value={money(data.totals.service)} />
                 <Kpi label={t('kVoids')} value={String(data.voids.count)} hint={data.voids.count ? money(data.voids.amount) : undefined} />
@@ -361,8 +367,7 @@ export function ReportsPage() {
                 note={t('itemsNote')}
                 rows={data.byProduct.map((p, i) => ({ key: p.productId ?? `x${i}`, name: p.name[lang], qty: qtyText(p.qty), amount: p.amount }))}
               />
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <Kpi label={t('cashExpense')} value={money(data.cash.expense)} />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Kpi label={t('cashIncome')} value={money(data.cash.income)} />
                 <Kpi label={t('cashCollection')} value={money(data.cash.collection)} />
               </div>

@@ -253,6 +253,20 @@ export function HistoryReport({ period }: { period: Period }) {
       case 'receipt.waiter':
       case 'receipt.move':
         return `${String(d.from ?? '—')} → ${String(d.to ?? '—')}`
+      case 'cash.expense':
+      case 'cash.income':
+      case 'cash.collection':
+        return [sum(d.amount), d.category, d.note].filter(Boolean).join(' · ')
+      case 'customer.payment':
+      case 'customer.debt':
+        return [d.customer, sum(d.amount)].filter(Boolean).join(' · ')
+      case 'shift.open':
+        return sum(d.openingCash)
+      case 'shift.close':
+        return sum(d.countedCash)
+      case 'clock.changed':
+      case 'clock.confirm':
+        return `${dateTime(String(d.expected))} → ${dateTime(String(d.actual))}`
       case 'receipt.discount':
         return d.kind === 'percent' ? `${String(d.value)}%` : sum(d.value)
       case 'receipt.service':

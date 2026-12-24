@@ -43,6 +43,8 @@
 .card.setup > :not(.field), .card.setup > .field.full { grid-column: 1 / -1; }
 .card.setup > .btn.plain { grid-column: auto; min-width: 0; }
 .card.setup > .field > .input { width: 100%; }
+.clock-now { display: grid; gap: 4px; padding: 14px 8px; border-radius: 14px; background: #efecff; color: #3e2bb8; text-align: center; }
+.clock-now b { font-size: 26px; font-variant-numeric: tabular-nums; }
 .recovery-code { padding: 16px 8px; border-radius: 14px; background: #efecff; color: #3e2bb8; font: 700 24px/1.3 Consolas, monospace; text-align: center; user-select: all; }
 @media (max-width: 560px) { .card.setup { grid-template-columns: minmax(0, 1fr); } }
 

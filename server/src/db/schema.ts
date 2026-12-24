@@ -380,6 +380,12 @@ export const cashMovements = pgTable('cash_movements', {
   createdAt: createdAt(),
 })
 
+/** Последний момент, когда офлайн-сервер работал и часам верили (одна строка): так виден перевод часов назад. */
+export const clockGuard = pgTable('clock_guard', {
+  id: integer('id').primaryKey(),
+  seenAt: timestamp('seen_at', { withTimezone: true }).notNull(),
+})
+
 /** Категории расходов и доходов кассы (с вложенностью: «Коммунальные → Интернет»). */
 export const financeCategories = pgTable(
   'finance_categories',

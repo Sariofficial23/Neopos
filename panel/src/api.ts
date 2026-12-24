@@ -34,6 +34,25 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
 }
 
+/**
+ * Время сервера (главного компьютера), а не этого экрана: на второй кассе часы могут идти по-своему.
+ * Поправку берём из заголовка Date каждого ответа; небольшую разницу не замечаем — там точность до секунды.
+ */
+let clockOffset = 0
+export const serverNow = () => Date.now() + clockOffset
+function syncClock(res: Response) {
+  const at = Date.parse(res.headers.get('date') ?? '')
+  if (Number.isNaN(at)) return
+  const diff = at + 500 - Date.now()
+  clockOffset = Math.abs(diff) < 3000 ? 0 : diff
+}
+
+let onClockWrong: () => void = () => {}
+/** Офлайн-сервер отказал: часы компьютера неверные */
+export const setClockWrongHandler = (fn: () => void) => {
+  onClockWrong = fn
+}
+
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const token = getToken()
   let res: Response
@@ -49,8 +68,10 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   } catch {
     throw new ApiError(0, 'network')
   }
+  syncClock(res)
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
+    if (data.error === 'clock_wrong') onClockWrong()
     // 401 на защищённом запросе значит, что сессия закончилась.
     if (res.status === 401 && token && !path.startsWith('/auth/login')) onUnauthorized()
     throw new ApiError(res.status, data.error ?? 'internal')

@@ -1,4 +1,4 @@
-import { API_BASE, money, qtyText, type Boot, type Lang, type NetPrinter, type Receipt, type ReceiptItem, type ShiftSummary } from './api'
+import { API_BASE, money, qtyText, serverNow, type Boot, type Lang, type NetPrinter, type Receipt, type ReceiptItem, type ShiftSummary } from './api'
 import { DEFAULT_RECEIPT_STYLE, printLogo, RECEIPT_CSS, receiptHtml } from './receipt'
 
 /**
@@ -55,7 +55,7 @@ export function kitchenSlips(r: Receipt, items: ReceiptItem[], boot: Boot, lang:
         <div class="c big">${esc(dep)}</div>
         ${cancelled ? `<div class="c inv">${words.cancel[lang]}</div>` : ''}
         <div class="c huge">${esc(place(r, boot, lang))}</div>
-        <div class="row"><span>${words.receipt[lang]} №${r.number}</span><span>${time(new Date())}</span></div>
+        <div class="row"><span>${words.receipt[lang]} №${r.number}</span><span>${time(new Date(serverNow()))}</span></div>
         <div class="row"><span>${words.waiter[lang]}</span><span>${esc(r.waiterName ?? '')}</span></div>
         ${guestsKnown(r, boot) ? `<div class="row"><span>${words.guests[lang]}</span><span>${r.guests}</span></div>` : ''}
         <hr />
@@ -86,7 +86,7 @@ export function guestReceipt(r: Receipt, boot: Boot, lang: Lang, opts: { final: 
       copy: opts.copy,
       number: r.number,
       place: place(r, boot, lang),
-      time: p.showTime ? time(opts.final && r.closedAt ? r.closedAt : new Date()) : null,
+      time: p.showTime ? time(opts.final && r.closedAt ? r.closedAt : new Date(serverNow())) : null,
       waiter: p.showWaiter ? (r.waiterName ?? '') : null,
       guests: p.showGuests && guestsKnown(r, boot) ? r.guests : null,
       client: opts.final && r.customer ? r.customer.name : null,
@@ -124,7 +124,7 @@ export function shiftReport(s: ShiftSummary, boot: Boot, lang: Lang, shiftNumber
     <section class="slip">
       <div class="c big">${esc(boot.venue)}</div>
       <div class="c big">${L.title[lang]}</div>
-      ${kv(`${L.shift[lang]} №${shiftNumber}`, time(new Date()))}
+      ${kv(`${L.shift[lang]} №${shiftNumber}`, time(new Date(serverNow())))}
       <hr />
       ${kv(L.receipts[lang], String(s.receipts))}
       ${s.byMethod.map((m) => kv(esc(m.name[lang]), money(m.amount))).join('')}
@@ -191,6 +191,7 @@ type Desktop = {
   netLanOn?: (host: string) => Promise<NetResult>
   netOff?: () => Promise<NetResult>
   /** Только в офлайн-версии: открыть бэк-офис в отдельном окне (на главном компьютере) */
+  openClock?: () => Promise<boolean>
   openPanel?: () => Promise<boolean>
   backupStatus?: () => Promise<BackupState>
   backupNow?: () => Promise<BackupState>
@@ -350,7 +351,7 @@ export function recoverySlip(code: string, login: string, lang: Lang): string {
       <div class="c huge">${esc(code.slice(0, half))}<br />${esc(code.slice(half))}</div>
       <hr />
       <div class="row"><span>${L.login[lang]}</span><span>${esc(login)}</span></div>
-      <div class="row"><span></span><span>${time(new Date())}</span></div>
+      <div class="row"><span></span><span>${time(new Date(serverNow()))}</span></div>
       <div class="c">${L.keep[lang]}</div>
     </section>`
 }
@@ -433,6 +434,7 @@ const R = {
   cost: { uz: 'Tannarx', ru: 'Себестоимость' },
   gross: { uz: 'Yalpi foyda', ru: 'Валовая прибыль' },
   net: { uz: 'SOF FOYDA', ru: 'ЧИСТАЯ ПРИБЫЛЬ' },
+  notProfit: { uz: 'Foydaga kirmaydi', ru: 'Не входит в прибыль' },
   noCost: { uz: 'Tannarxsiz savdo', ru: 'Продажи без себестоимости' },
   total: { uz: 'JAMI', ru: 'ИТОГО' },
   empty: { uz: 'Bu davrda ma’lumot yo‘q', ru: 'За этот период данных нет' },
@@ -444,7 +446,7 @@ export const reportTypeName = (t: ReportType, lang: Lang) => R[t][lang]
 
 type Named = { uz: string; ru: string }
 export type PeriodSummary = {
-  totals: { receipts: number; revenue: number; guests: number; discounts: number; service: number; average: number; cost: number; profit: number; noCostAmount: number }
+  totals: { receipts: number; revenue: number; guests: number; discounts: number; service: number; average: number; cost: number; profit: number; /** Нет — сервер старый */ net?: number; noCostAmount: number }
   voids: { count: number; amount: number }
   cash: { expense: number; income: number; collection: number; byCategory: { type: string; name: string | null; parent: string | null; amount: number; count: number }[] }
   byMethod: { id: string; name: Named; amount: number }[]
@@ -507,7 +509,9 @@ export function periodReport(s: PeriodSummary, type: ReportType, boot: Boot, lan
     body = countRows(s.byWaiter.map((w) => ({ name: esc(w.name), receipts: w.receipts, revenue: w.revenue })))
   } else {
     // Финансовый: выручка − себестоимость − расходы из кассы = чистая прибыль.
-    const net = s.totals.revenue - s.totals.cost - s.cash.expense
+    const net = s.totals.net ?? s.totals.revenue - s.totals.cost - s.cash.expense
+    // Размен, деньги владельца и инкассация прибыль не меняют — показываем отдельно, после итога.
+    const other = (s.cash.income ? cashList('income') + kv(L('income'), '+' + money(s.cash.income), 'item') : '') + (s.cash.collection ? kv(L('collection'), '−' + money(s.cash.collection)) : '')
     body = `
       ${kv(L('revenue'), money(s.totals.revenue), 'total')}
       ${kv(L('cost'), (s.totals.cost ? '−' : '') + money(s.totals.cost))}
@@ -515,10 +519,9 @@ export function periodReport(s: PeriodSummary, type: ReportType, boot: Boot, lan
       <hr /><div class="item">${L('expense')}</div>
       ${cashList('expense') || kv('—', '0')}
       ${kv(L('expense'), '−' + money(s.cash.expense), 'item')}
-      ${s.cash.income ? `<hr /><div class="item">${L('income')}</div>${cashList('income')}${kv(L('income'), '+' + money(s.cash.income), 'item')}` : ''}
-      ${s.cash.collection ? kv(L('collection'), money(s.cash.collection)) : ''}
       <hr />${kv(L('net'), money(net), 'total')}
-      ${s.totals.noCostAmount ? `<div class="small">${L('noCost')}: ${money(s.totals.noCostAmount)}</div>` : ''}`
+      ${s.totals.noCostAmount ? `<div class="small">${L('noCost')}: ${money(s.totals.noCostAmount)}</div>` : ''}
+      ${other ? `<hr /><div class="item">${L('notProfit')}</div>${other}` : ''}`
   }
 
   return `
@@ -529,7 +532,7 @@ export function periodReport(s: PeriodSummary, type: ReportType, boot: Boot, lan
       <hr />
       ${body}
       <hr />
-      <div class="c small">${L('printed')}: ${esc(boot.user.name)}, ${time(new Date())}</div>
+      <div class="c small">${L('printed')}: ${esc(boot.user.name)}, ${time(new Date(serverNow()))}</div>
     </section>`
 }
 

@@ -209,7 +209,12 @@ export async function buildSummary(db: DB, tenantId: string, f: ReportFilter) {
       .where(and(closed, liveItem))
       .groupBy(receiptItems.departmentId, schema.departments.name)
       .orderBy(desc(sql`sum(${receiptItems.total})`))
-    const cost = byProduct.reduce((s, p) => s + p.cost, 0)
+    // Себестоимость — всё, что приготовили: угощение гость не оплатил, но продукты на него ушли.
+    const [{ cost }] = await db
+      .select({ cost: num(sql`sum(round(${receiptItems.cost} * ${receiptItems.qty} / 1000.0))`) })
+      .from(receiptItems)
+      .innerJoin(receipts, eq(receipts.id, receiptItems.receiptId))
+      .where(and(closed, isNull(receiptItems.voidedAt)))
     return {
       byDepartment,
       totals: {
@@ -218,6 +223,8 @@ export async function buildSummary(db: DB, tenantId: string, f: ReportFilter) {
         cost,
         /** Валовая прибыль: выручка минус себестоимость проданного */
         profit: totals.revenue - cost,
+        /** Чистая прибыль: валовая минус расходы из кассы. Доходы (размен, деньги владельца) и инкассация — не прибыль. */
+        net: totals.revenue - cost - cash.expense,
         /** Продажи товаров без указанной себестоимости — по ним прибыль завышена */
         noCostAmount: byProduct.reduce((s, p) => s + p.noCostAmount, 0),
       },
@@ -448,9 +455,9 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
       .where(and(eq(receipts.tenantId, tenantId), eq(receipts.status, 'closed'), gte(receipts.closedAt, start), lt(receipts.closedAt, end)))
       .groupBy(receipts.waiterId)
 
-    type Kind = 'void_after_bill' | 'void' | 'refund' | 'reopen' | 'price_down' | 'discount' | 'comp' | 'unlock' | 'cash_diff' | 'card_diff' | 'cancel' | 'unpaid' | 'service_down' | 'bill_late' | 'debt' | 'cash_over' | 'cash_out' | 'open_diff' | 'unsent' | 'bill_again' | 'reprint'
+    type Kind = 'void_after_bill' | 'void' | 'refund' | 'reopen' | 'price_down' | 'discount' | 'comp' | 'unlock' | 'cash_diff' | 'card_diff' | 'cancel' | 'unpaid' | 'service_down' | 'bill_late' | 'debt' | 'cash_over' | 'cash_out' | 'open_diff' | 'unsent' | 'bill_again' | 'reprint' | 'clock'
     /** Вес случая: чем опаснее действие, тем больше. */
-    const WEIGHT: Record<Kind, number> = { void_after_bill: 5, cash_diff: 5, card_diff: 5, refund: 4, reopen: 4, price_down: 3, discount: 3, comp: 2, unlock: 2, void: 1, cancel: 0, unpaid: 4, service_down: 2, bill_late: 3, debt: 2, cash_over: 4, cash_out: 1, open_diff: 5, unsent: 2, bill_again: 1, reprint: 2 }
+    const WEIGHT: Record<Kind, number> = { void_after_bill: 5, cash_diff: 5, card_diff: 5, refund: 4, reopen: 4, price_down: 3, discount: 3, comp: 2, unlock: 2, void: 1, cancel: 0, unpaid: 4, service_down: 2, bill_late: 3, debt: 2, cash_over: 4, cash_out: 1, open_diff: 5, unsent: 2, bill_again: 1, reprint: 2, clock: 5 }
     const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
     const cases: { id: string; kind: Kind; at: Date; userId: string | null; userName: string | null; receiptId: string | null; receiptNumber: number | null; tableName: string | null; amount: number; data: Record<string, unknown> }[] = []
     /** Когда по чеку впервые напечатали счёт гостю: удаление после этого — самый частый способ «уменьшить» чек. */
@@ -473,6 +480,13 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
             if (d.copy === true || (d.copy === undefined && billTotal.get(a.receiptId) === n(d.total))) add('bill_again', n(d.total))
             billTotal.set(a.receiptId, n(d.total))
           }
+          break
+        case 'clock.changed':
+          add('clock')
+          break
+        case 'clock.confirm':
+          // Кто подтвердил время вперёд. Назад подтверждает только администратор, а после перерыва дату просто сверяют.
+          if (d.kind === 'jump') add('clock')
           break
         case 'receipt.reprint':
           if (d.copy !== false) add('reprint', n(d.total))

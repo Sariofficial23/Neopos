@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { api } from './api'
+import { api, serverNow } from './api'
 import { useApp } from './app'
 import { Dialog, ShiftDialog } from './Dialogs'
 import { ensureSlipPreviewStyles, periodReport, printSlips, REPORT_TYPES, reportTypeName, tashkentTime, type PeriodSummary, type ReportType } from './print'
@@ -7,7 +7,7 @@ import { ensureSlipPreviewStyles, periodReport, printSlips, REPORT_TYPES, report
 type ShiftRow = { id: string; number: number; openedAt: string; closedAt: string | null }
 
 /** Дата в Ташкенте в виде YYYY-MM-DD со сдвигом на `days` дней. */
-const tashkentDay = (days = 0, from = new Date()) =>
+const tashkentDay = (days = 0, from = new Date(serverNow())) =>
   new Date(from.getTime() + 5 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10)
 /** Местное время заведения → момент времени для сервера. */
 const toIso = (day: string, hhmm: string) => new Date(`${day}T${hhmm}:00+05:00`).toISOString()
@@ -22,13 +22,24 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
   // Рабочий день начинается в час из настроек заведения (по умолчанию 06:00): до него ещё идёт вчерашний день.
   const dayStartHour = boot.dayStartHour ?? 6
   const DAY_START = `${String(dayStartHour).padStart(2, '0')}:00`
-  const nowHour = new Date(Date.now() + 5 * 3_600_000).getUTCHours()
+  const nowHour = new Date(serverNow() + 5 * 3_600_000).getUTCHours()
   const startDay = tashkentDay(nowHour < dayStartHour ? -1 : 0)
   const [mode, setMode] = useState<'period' | 'shift'>('period')
   const [fromDay, setFromDay] = useState(startDay)
   const [fromTime, setFromTime] = useState(DAY_START)
-  const [toDay, setToDay] = useState(tashkentDay(1, new Date(`${startDay}T12:00:00+05:00`)))
-  const [toTime, setToTime] = useState(DAY_START)
+  // «До» — настоящая минута и идёт вместе с часами, пока кассир не выбрал другое.
+  const nowTime = () => new Date(serverNow() + 5 * 3_600_000).toISOString().slice(11, 16)
+  const [toNow, setToNow] = useState(true)
+  const [toDay, setToDay] = useState(() => tashkentDay())
+  const [toTime, setToTime] = useState(nowTime)
+  useEffect(() => {
+    if (!toNow) return
+    const timer = window.setInterval(() => {
+      setToDay(tashkentDay())
+      setToTime(nowTime())
+    }, 5000)
+    return () => window.clearInterval(timer)
+  }, [toNow])
   const [shiftList, setShiftList] = useState<ShiftRow[] | null>(null)
   const [shiftId, setShiftId] = useState('')
   const [type, setType] = useState<ReportType>('standard')
@@ -49,23 +60,25 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
   const shiftLabel = (s: ShiftRow) =>
     `№${s.number} · ${tashkentTime(s.openedAt)} — ${s.closedAt ? tashkentTime(s.closedAt).slice(-5) : t('shiftOpenNow')}`
 
-  const periodOk = mode === 'shift' ? !!shiftId : toIso(fromDay, fromTime) < toIso(toDay, toTime)
+  const toMoment = () => (toNow ? new Date(serverNow() + 1000).toISOString() : toIso(toDay, toTime))
+  const periodOk = mode === 'shift' ? !!shiftId : toIso(fromDay, fromTime) < toMoment()
 
   async function build(e: FormEvent) {
     e.preventDefault()
     if (!periodOk) return
     setBusy(true)
+    const until = toMoment()
     try {
       const qs =
         mode === 'shift'
           ? `shiftId=${shiftId}`
-          : `from=${encodeURIComponent(toIso(fromDay, fromTime))}&to=${encodeURIComponent(toIso(toDay, toTime))}`
+          : `from=${encodeURIComponent(toIso(fromDay, fromTime))}&to=${encodeURIComponent(until)}`
       const data = await api<PeriodSummary>(`/pos/report?${qs}`)
       const shift = shiftList?.find((s) => s.id === shiftId)
       const period =
         mode === 'shift' && shift
           ? [`${t('shift')} ${shiftLabel(shift)}`]
-          : [`${tashkentTime(toIso(fromDay, fromTime))} —`, tashkentTime(toIso(toDay, toTime))]
+          : [`${tashkentTime(toIso(fromDay, fromTime))} —`, tashkentTime(until)]
       ensureSlipPreviewStyles()
       setResult({ html: periodReport(data, type, boot, lang, period) })
     } catch (err) {
@@ -125,11 +138,14 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
               </div>
             </div>
             <div className="field">
-              <span>{t('toDate')}</span>
+              <span>
+                {t('toDate')}
+                {toNow && ` — ${t('untilNow')}`}
+              </span>
               <div className="date-time">
-                <input className="input" type="date" required value={toDay} onChange={(e) => setToDay(e.target.value)} aria-label={t('toDate')} />
-                <select className="input" value={toTime} onChange={(e) => setToTime(e.target.value)} aria-label={t('toDate')}>
-                  {HOURS.map((h) => (
+                <input className="input" type="date" required value={toDay} onChange={(e) => (setToNow(false), setToDay(e.target.value))} aria-label={t('toDate')} />
+                <select className="input" value={toTime} onChange={(e) => (setToNow(false), setToTime(e.target.value))} aria-label={t('toDate')}>
+                  {(HOURS.includes(toTime) ? HOURS : [...HOURS, toTime].sort()).map((h) => (
                     <option key={h}>{h}</option>
                   ))}
                 </select>

@@ -2,9 +2,11 @@ import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { hashCard, hashPin, HttpError, legacyHashPin } from './auth.js'
 import { schema, type DB } from './db/index.js'
-import { cardOnlyOf } from './routes/settings.js'
 
 const { users, roles, tenants } = schema
+
+/** ПИН-код сотрудника с картой не действует: по умолчанию включено. */
+export const cardOnlyOf = (settings: unknown) => (settings as Record<string, unknown> | null)?.cardOnly !== false
 
 /** Номер, который напечатал считыватель: только цифры и латинские буквы. */
 export const cardCode = z

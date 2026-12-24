@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, money, qtyText, type L10n, type OpenReceipt, type Receipt } from './api'
+import { api, money, qtyText, serverNow, type L10n, type OpenReceipt, type Receipt } from './api'
 import { useApp } from './app'
 import { Dialog } from './Dialogs'
 import { BillTag } from './Hall'
@@ -50,7 +50,7 @@ type ClosedRow = {
 
 const clock = (iso: string | null) =>
   iso ? new Date(iso).toLocaleTimeString('ru-RU', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit' }) : ''
-const minutes = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000))
+const minutes = (iso: string) => Math.max(0, Math.round((serverNow() - new Date(iso).getTime()) / 60_000))
 
 /**
  * Экран «Чеки» на весь экран: вкладки «Открытые» и «Закрытые» (архив текущей смены).

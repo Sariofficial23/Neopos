@@ -7,6 +7,7 @@ import { and, asc, eq, isNotNull } from 'drizzle-orm'
 import { buildApp } from '../app.js'
 import { openDb, schema } from '../db/index.js'
 import { backupTo, restoreFrom } from './backup.js'
+import type { ClockSource } from './clock.js'
 import { installNetworkGuard, type BlockedRequest } from './network-guard.js'
 import { keepPinKey } from './pin-key.js'
 
@@ -25,6 +26,8 @@ export type CoreOptions = {
   panelDir?: string
   /** Открытый ключ поддержки; свой — только в тестах */
   supportKey?: string
+  /** Часы сервера; свои — только в тестах */
+  clock?: ClockSource
   onBlocked?: (r: BlockedRequest) => void
   /** Развернуть базу из этой копии перед запуском. Плохая копия — ошибка в restoreError, прежняя база остаётся. */
   restoreFile?: string
@@ -74,7 +77,7 @@ export async function startCore(o: CoreOptions) {
     const client = (db as unknown as { $client: PGlite }).$client
     undo.push(() => client.close())
     await keepPinKey(db)
-    const app = await buildApp(db, { kassaDir: o.kassaDir, panelDir: o.panelDir, supportKey: o.supportKey })
+    const app = await buildApp(db, { kassaDir: o.kassaDir, panelDir: o.panelDir, supportKey: o.supportKey, clock: o.clock })
     undo.push(() => app.close())
     const port = o.port ?? DEFAULT_PORT
     await app.listen({ port, host: o.lan ? '0.0.0.0' : '127.0.0.1' })
