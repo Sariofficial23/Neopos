@@ -15,6 +15,12 @@ import { desktop, guestReceipt, printSlips } from './print'
 /** Значки плиток — простые линии, как в остальной кассе. */
 const icons: Record<string, ReactNode> = {
   report: <path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3M17 3v6M14 6h6" />,
+  shift: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3.5 2" />
+    </>
+  ),
   cash: <path d="M3 7h18v12H3zM3 11h18M7 15h3M16 3v4M12 3v4" />,
   menu: <path d="M4 4h7v16H4zM11 4h9v16h-9M14 9h3M14 13h3" />,
   logout: <path d="M14 4h6v16h-6M9 8l-4 4 4 4M5 12h11" />,
@@ -48,7 +54,7 @@ function Tile({ icon, label, onClick, tone }: { icon: string; label: string; onC
   )
 }
 
-type Panel = 'clients' | 'receipts' | 'menu' | 'report' | 'cash' | 'archive' | 'staff' | 'devices' | 'lan' | 'backup' | null
+type Panel = 'shift' | 'clients' | 'receipts' | 'menu' | 'report' | 'cash' | 'archive' | 'staff' | 'devices' | 'lan' | 'backup' | null
 
 /** «Панель управления» кассы: открывается кнопкой ☰ в правом верхнем углу. */
 export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; onOpenReceipt: (r: Receipt) => void }) {
@@ -97,7 +103,9 @@ export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; on
         <div className="cp-grid">
           <Tile icon="menu" tone="#925d30" label={t('dishMenu')} onClick={() => setPanel('menu')} />
           <Tile icon="archive" tone="#4d6691" label={t('receiptsTitle')} onClick={() => setPanel('receipts')} />
-          {(cashier || can('reports.view')) && <Tile icon="report" tone="#5b45e0" label={t(boot.blindClose ? 'closeShift' : 'cpReport')} onClick={() => setPanel('report')} />}
+          {(cashier || can('reports.view')) && <Tile icon="shift" tone="#0a84ff" label={t('cashShift')} onClick={() => setPanel('shift')} />}
+          {/* Смену закрывают вслепую: отчёт с выручкой кассиру не показываем */}
+          {(cashier || can('reports.view')) && !boot.blindClose && <Tile icon="report" tone="#5b45e0" label={t('cpReport')} onClick={() => setPanel('report')} />}
           {can('shift.cash_movement') && <Tile icon="cash" tone="#22b866" label={t('cpCash')} onClick={() => setPanel('cash')} />}
           {(cashier || can('shift.cash_movement') || can('customers.view')) && <Tile icon="clients" tone="#e0457b" label={t('clients')} onClick={() => setPanel('clients')} />}
           {(cashier || can('receipt.see_all')) && <Tile icon="archive" tone="#ff9f0a" label={t('cpArchive')} onClick={() => setPanel('archive')} />}
@@ -126,8 +134,8 @@ export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; on
           </div>
         </Dialog>
       )}
-      {/* Смену закрывают вслепую: отчёт с выручкой кассиру не показываем, только закрытие смены */}
-      {panel === 'report' && (boot.blindClose ? <ShiftDialog onClose={() => setPanel(null)} /> : <ReportDialog onClose={() => setPanel(null)} />)}
+      {panel === 'shift' && <ShiftDialog onClose={() => setPanel(null)} />}
+      {panel === 'report' && <ReportDialog onClose={() => setPanel(null)} />}
       {panel === 'cash' && <CashDialog onClose={() => setPanel(null)} />}
 
       {panel === 'clients' && <ClientsDialog onClose={() => setPanel(null)} />}

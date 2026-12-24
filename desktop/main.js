@@ -1009,7 +1009,7 @@ async function smokeWaiter(js, until, shot) {
   await pin('4321')
   r.owner = (await tiles()).length
   r.ownerMoney = await js(win, "fetch('/api/pos/shift', { headers: { Authorization: 'Bearer ' + sessionStorage.getItem('neopos.pos.session') } }).then((x) => x.json()).then((x) => (x.shift ? (x.summary ? 'visible' : 'hidden') : 'no shift'))")
-  r.ok = r.tiles === 'Menyu, Cheklar, Yangilash, Chiqish, To‘liq ekran' && r.owner === 14 && r.money === 'hidden' && r.ownerMoney === 'visible'
+  r.ok = r.tiles === 'Menyu, Cheklar, Yangilash, Chiqish, To‘liq ekran' && r.owner === 15 && r.money === 'hidden' && r.ownerMoney === 'visible'
   return r
 }
 
@@ -1062,7 +1062,7 @@ async function smokeGuard(js, until, shot) {
   await pin('3333')
   r.cashierPaid = await api("const boot = await call('GET', '/bootstrap'); const c = await call('POST', '/receipts', {}); const f = await call('POST', '/receipts/' + c.id + '/items', { productId: boot.products[0].id, qty: 1000 }); const p = await call('POST', '/receipts/' + c.id + '/pay', { payments: [{ methodId: boot.paymentMethods.find((m) => m.kind === 'cash').id, amount: f.total }] }); return boot.blindClose === true && !!p.receipt")
   await shot(win, 'guard-2-cashier-menu')
-  r.blindTile = await js(win, "[...document.querySelectorAll('.cp-tile')].some((b) => b.textContent === 'Закрыть смену')")
+  r.blindTile = await js(win, "[...document.querySelectorAll('.cp-tile')].some((b) => b.textContent === 'Кассовая смена') && ![...document.querySelectorAll('.cp-tile')].some((b) => b.textContent === 'Создать отчёт')")
   await click('Чеки')
   await sleep(600)
   await js(win, "document.querySelectorAll('.rc .tabs button')[1].click()")
@@ -1085,7 +1085,7 @@ async function smokeGuard(js, until, shot) {
   await pin('3333')
   // Остальные чеки закрываем, чтобы увидеть саму форму пересчёта.
   await api("const cash = (await call('GET', '/bootstrap')).paymentMethods.find((m) => m.kind === 'cash').id; for (const c of (await call('GET', '/receipts')).receipts) { const f = await call('GET', '/receipts/' + c.id); if (f.total) await call('POST', '/receipts/' + c.id + '/pay', { payments: [{ methodId: cash, amount: f.total }] }); else await call('DELETE', '/receipts/' + c.id) }")
-  await click('Закрыть смену')
+  await click('Кассовая смена')
   r.blind = !!(await until(win, "document.querySelector('.dlg')?.innerText.includes('Расхождение увидит владелец')"))
   r.noSums = await js(win, "!document.querySelector('.dlg').innerText.includes('Выручка')")
   r.countsCard = (await js(win, "document.querySelectorAll('.dlg form input').length")) === 2

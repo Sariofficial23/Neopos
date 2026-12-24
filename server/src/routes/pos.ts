@@ -399,10 +399,11 @@ export function posRoutes(app: FastifyInstance, db: DB) {
     // Выручку и деньги в кассе видит только тот, кто ведёт кассу или смотрит отчёты.
     const money = ['shift.open_close', 'shift.cash_movement', 'reports.view'].some((p) => can(req, p))
     if (!shift || !money) return { shift, summary: null }
+    const [opener] = await db.select({ name: users.name }).from(users).where(eq(users.id, shift.openedBy))
     const summary = await shiftSummary(db, shift)
     // Что посчитать при закрытии: безналичные способы — включённые и те, которыми уже платили.
     const closing = { openReceipts: summary.openReceipts, methods: (await cashlessMethods(db, req.auth.tenantId, shift.id, summary)).map(({ methodId, name }) => ({ methodId, name })) }
-    return { shift, closing, summary: (await isBlind(db, req)) ? null : summary }
+    return { shift, openedBy: opener?.name ?? null, closing, summary: (await isBlind(db, req)) ? null : summary }
   })
 
   /** Безналичные способы, которые сверяют при закрытии смены (карта, переводы), с суммами по программе. */

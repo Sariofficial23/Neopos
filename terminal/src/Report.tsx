@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, serverNow } from './api'
 import { useApp } from './app'
-import { Dialog, ShiftDialog } from './Dialogs'
+import { Dialog } from './Dialogs'
 import { ensureSlipPreviewStyles, periodReport, printSlips, REPORT_TYPES, reportTypeName, tashkentTime, type PeriodSummary, type ReportType } from './print'
 
 type ShiftRow = { id: string; number: number; openedAt: string; closedAt: string | null }
@@ -45,7 +45,6 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
   const [type, setType] = useState<ReportType>('standard')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ html: string } | null>(null)
-  const [closingShift, setClosingShift] = useState(false)
 
   useEffect(() => {
     if (mode !== 'shift' || shiftList) return
@@ -96,7 +95,6 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
 
   const typeOptions = useMemo(() => REPORT_TYPES.map((k) => ({ k, label: reportTypeName(k, lang) })), [lang])
 
-  if (closingShift) return <ShiftDialog onClose={onClose} />
 
   if (result)
     return (
@@ -182,11 +180,6 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
         <button className="btn send wide" disabled={busy || !periodOk}>
           {busy ? t('loading') : t('cpReport')}
         </button>
-        {can('shift.open_close') && boot.shift && (
-          <button type="button" className="btn wide" onClick={() => setClosingShift(true)}>
-            {t('currentShift')}
-          </button>
-        )}
       </form>
     </Dialog>
   )

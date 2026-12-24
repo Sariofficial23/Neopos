@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { api, money, serverNow, type Receipt, type ShiftClosing, type ShiftSummary } from './api'
 import { useApp } from './app'
 import type { Key } from './i18n'
-import { desktop, printSlips, shiftReport } from './print'
+import { desktop, printSlips, shiftReport, tashkentTime } from './print'
 
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
@@ -198,15 +198,17 @@ export function PayDialog({
 export function ShiftDialog({ onClose }: { onClose: () => void }) {
   const { t, lang, boot, can, fail, logout, toast } = useApp()
   const [summary, setSummary] = useState<ShiftSummary | null>(null)
+  const [openedBy, setOpenedBy] = useState<string | null>(null)
   const [closing, setClosing] = useState<ShiftClosing | null>(null)
   const [counted, setCounted] = useState('')
   const [methods, setMethods] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    api<{ summary: ShiftSummary | null; closing?: ShiftClosing }>('/pos/shift')
+    api<{ summary: ShiftSummary | null; openedBy?: string | null; closing?: ShiftClosing }>('/pos/shift')
       .then((r) => {
         setSummary(r.summary)
+        setOpenedBy(r.openedBy ?? null)
         setClosing(r.closing ?? { openReceipts: r.summary?.openReceipts ?? 0, methods: [] })
       })
       .catch(fail)
@@ -236,11 +238,25 @@ export function ShiftDialog({ onClose }: { onClose: () => void }) {
   const diff = summary && counted !== '' ? Number(counted) - summary.expectedCash : null
 
   return (
-    <Dialog title={`${t('shift')} №${boot.shift?.number ?? ''}`} onClose={onClose}>
+    <Dialog title={`${t('cashShift')} №${boot.shift?.number ?? ''}`} onClose={onClose}>
       {!closing ? (
         <div className="muted">{t('loading')}</div>
       ) : (
         <form onSubmit={close} style={{ display: 'grid', gap: 12 }}>
+          {boot.shift && (
+            <div>
+              <div className="kv">
+                <span>{t('shiftOpenedAt')}</span>
+                <span className="num">{tashkentTime(boot.shift.openedAt)}</span>
+              </div>
+              {openedBy && (
+                <div className="kv">
+                  <span>{t('shiftOpenedBy')}</span>
+                  <span>{openedBy}</span>
+                </div>
+              )}
+            </div>
+          )}
           {!summary && <div className="muted" style={{ marginTop: -6, fontSize: 13 }}>{t('blindHint')}</div>}
           {summary && (
           <>
