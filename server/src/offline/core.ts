@@ -23,6 +23,8 @@ export type CoreOptions = {
   migrationsDir?: string
   kassaDir?: string
   panelDir?: string
+  /** Открытый ключ поддержки; свой — только в тестах */
+  supportKey?: string
   onBlocked?: (r: BlockedRequest) => void
   /** Развернуть базу из этой копии перед запуском. Плохая копия — ошибка в restoreError, прежняя база остаётся. */
   restoreFile?: string
@@ -72,7 +74,7 @@ export async function startCore(o: CoreOptions) {
     const client = (db as unknown as { $client: PGlite }).$client
     undo.push(() => client.close())
     await keepPinKey(db)
-    const app = await buildApp(db, { kassaDir: o.kassaDir, panelDir: o.panelDir })
+    const app = await buildApp(db, { kassaDir: o.kassaDir, panelDir: o.panelDir, supportKey: o.supportKey })
     undo.push(() => app.close())
     const port = o.port ?? DEFAULT_PORT
     await app.listen({ port, host: o.lan ? '0.0.0.0' : '127.0.0.1' })

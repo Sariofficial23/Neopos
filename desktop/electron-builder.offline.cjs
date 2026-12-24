@@ -5,8 +5,8 @@ const { build } = require('./package.json')
 module.exports = {
   appId: 'uz.neopos.offline',
   productName: 'NeoPos Offline',
-  extraMetadata: { name: 'neopos-offline', productName: 'NeoPos Offline', version: '1.6.0', edition: 'offline' },
-  files: ['main.js', 'preload.js', 'usb-print.js', 'native/usbprint.exe', 'offline.html', 'build/icon.png', 'build/neopos.webp', 'offline-app/**', '!node_modules/electron-updater/**'],
+  extraMetadata: { name: 'neopos-offline', productName: 'NeoPos Offline', version: '1.7.0', edition: 'offline' },
+  files: ['main.js', 'preload.js', 'preload-panel.js', 'usb-print.js', 'native/usbprint.exe', 'offline.html', 'build/icon.png', 'build/neopos.webp', 'offline-app/**', '!node_modules/electron-updater/**'],
   directories: { output: 'dist/offline', buildResources: 'build' },
   win: { target: 'nsis', icon: build.win.icon },
   nsis: {

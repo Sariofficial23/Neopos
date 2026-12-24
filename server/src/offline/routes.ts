@@ -5,9 +5,11 @@ import { hashPin, HttpError } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
 import { createTenant } from '../tenant.js'
 import { keepPinKey } from './pin-key.js'
+import { issueOwnerCode, recoveryRoutes } from './recovery.js'
 
 /** Первый запуск офлайн-версии: регистрации и админ-панели нет, поэтому заведение создаётся прямо на кассе — один раз. */
-export function offlineRoutes(app: FastifyInstance, db: DB) {
+export function offlineRoutes(app: FastifyInstance, db: DB, supportKey: string) {
+  recoveryRoutes(app, db, supportKey)
   const hasVenue = async () => (await db.select({ id: schema.tenants.id }).from(schema.tenants).limit(1)).length > 0
   let busy = false
 
@@ -46,7 +48,7 @@ export function offlineRoutes(app: FastifyInstance, db: DB) {
         .values({ tenantId: tenant.id, branchId: branch.id, name: body.terminal, code: crypto.randomUUID() })
         .returning({ id: schema.terminals.id })
       await keepPinKey(db)
-      return { deviceToken: app.jwt.sign({ kind: 'device', tid: tenant.id, did: terminal.id }, { expiresIn: '3650d' }) }
+      return { deviceToken: app.jwt.sign({ kind: 'device', tid: tenant.id, did: terminal.id }, { expiresIn: '3650d' }), recoveryCode: await issueOwnerCode(db, owner.id) }
     } finally {
       busy = false
     }

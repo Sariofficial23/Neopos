@@ -243,6 +243,12 @@ export function setPrintContext(boot: Boot) {
     })
 }
 
+/** То же для бэк-офиса: он печатает только код восстановления. */
+export function setPrinters(printers: NetPrinter[], lang: Lang) {
+  netPrinters = printers
+  printLang = lang
+}
+
 const PRINT_ERRORS: Record<string, { uz: string; ru: string }> = {
   printer_timeout: { uz: 'printer javob bermadi', ru: 'принтер не ответил' },
   printer_refused: { uz: 'printer ulanishni rad etdi', ru: 'принтер отклонил подключение' },
@@ -327,6 +333,27 @@ const testSlip = (venue: string, name: string, where: string) =>
   slipDocument([
     `<section class="slip"><div class="c big">${esc(venue)}</div><hr /><div class="c huge">${esc(name)}</div><div class="c">${esc(where)}</div><div class="c">Test · Тест · ${new Date().toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent' })}</div></section>`,
   ])
+
+/** Код восстановления пароля владельца — чтобы убрать в сейф. */
+export function recoverySlip(code: string, login: string, lang: Lang): string {
+  const half = Math.ceil(code.length / 2)
+  const L = {
+    title: { uz: 'PAROLNI TIKLASH KODI', ru: 'КОД ВОССТАНОВЛЕНИЯ ПАРОЛЯ' },
+    login: { uz: 'Bek-ofis logini', ru: 'Логин бэк-офиса' },
+    keep: { uz: 'Seyfda saqlang. Bu kod bilan bek-ofisga yangi parol qo‘yish mumkin.', ru: 'Храните в сейфе. С этим кодом можно поставить новый пароль бэк-офиса.' },
+  }
+  return `
+    <section class="slip">
+      <div class="c big">NeoPos</div>
+      <div class="c big">${L.title[lang]}</div>
+      <hr />
+      <div class="c huge">${esc(code.slice(0, half))}<br />${esc(code.slice(half))}</div>
+      <hr />
+      <div class="row"><span>${L.login[lang]}</span><span>${esc(login)}</span></div>
+      <div class="row"><span></span><span>${time(new Date())}</span></div>
+      <div class="c">${L.keep[lang]}</div>
+    </section>`
+}
 
 /** Пробный чек по USB-кабелю. */
 export async function testUsbPrinter(p: { device: string; name: string; width: number }, venue: string): Promise<string | null> {

@@ -147,6 +147,12 @@ const dict = {
   setupPassword: { uz: 'Bek-ofis uchun parol (kamida 8 belgi)', ru: 'Пароль для бэк-офиса (не меньше 8 знаков)' },
   setupPin: { uz: 'Kassa uchun PIN-kod (4 raqam)', ru: 'ПИН-код для кассы (4 цифры)' },
   setupStart: { uz: 'Boshlash', ru: 'Начать работу' },
+  rcTitle: { uz: 'Parolni tiklash kodi', ru: 'Код восстановления пароля' },
+  rcHint: {
+    uz: 'Qog‘ozga yozib, seyfga qo‘ying. Bek-ofis parolini unutsangiz, shu kod kerak bo‘ladi. Kod boshqa ko‘rsatilmaydi. Keyinroq bek-ofis → Sozlamalarda yangisini yaratib, chop etish mumkin.',
+    ru: 'Запишите на бумагу и уберите в сейф. Код понадобится, если забудете пароль бэк-офиса. Больше он не покажется. Позже в бэк-офисе → «Настройки» можно создать новый и напечатать.',
+  },
+  rcSaved: { uz: 'Kodni yozib oldim', ru: 'Я записал код' },
   setupJoin: { uz: 'Bosh kassaga ulash', ru: 'Подключить к главной кассе' },
   setupBack: { uz: 'Orqaga', ru: 'Назад' },
   bkTitle: { uz: 'Baza nusxalari', ru: 'Копии базы' },

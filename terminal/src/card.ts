@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 
 /**
  * Считыватель карт для компьютера — это клавиатура: он «печатает» номер карты за доли секунды и чаще всего жмёт Enter.
@@ -18,7 +18,8 @@ const charOf = (e: KeyboardEvent) => /^(?:Key([A-Z])|(?:Digit|Numpad)([0-9]))$/.
 export function useCardScan(enabled: boolean, onCard: (card: string) => void, onBegin?: () => void, mute = false) {
   const cb = useRef({ onCard, onBegin })
   cb.current = { onCard, onBegin }
-  useEffect(() => {
+  // Layout: слушаем с той же секунды, что виден экран, иначе первые знаки карты потеряются.
+  useLayoutEffect(() => {
     if (!enabled) return
     let buf = ''
     let last = -Infinity

@@ -10,6 +10,7 @@ import { isOffline } from './edition.js'
 import { isLocalPeer } from './offline/lan.js'
 import { isLoopback } from './offline/network-guard.js'
 import { offlineRoutes } from './offline/routes.js'
+import { SUPPORT_KEY } from './offline/support-key.js'
 import { adminRoutes } from './routes/admin.js'
 import { authRoutes } from './routes/auth.js'
 import { brandRoutes } from './routes/brand.js'
@@ -28,7 +29,7 @@ import { reportRoutes } from './routes/reports.js'
 import { settingsRoutes } from './routes/settings.js'
 import { staffRoutes } from './routes/staff.js'
 
-export type AppOptions = { kassaDir?: string; panelDir?: string }
+export type AppOptions = { kassaDir?: string; panelDir?: string; /** Открытый ключ поддержки; свой — только в тестах */ supportKey?: string }
 
 export async function buildApp(db: DB, opts: AppOptions = {}) {
   const offline = isOffline()
@@ -80,7 +81,7 @@ export async function buildApp(db: DB, opts: AppOptions = {}) {
   customerRoutes(app, db)
   terminalRoutes(app, db)
   paymentMethodRoutes(app, db)
-  if (offline) offlineRoutes(app, db)
+  if (offline) offlineRoutes(app, db, opts.supportKey ?? SUPPORT_KEY)
   else {
     // Функции, которым нужен интернет. В офлайн-версии этих адресов просто нет.
     adminRoutes(app, db)
@@ -110,9 +111,9 @@ const CSP = [
  * Офлайн-версия отвечает этому компьютеру и кассам в сети заведения — и только своим страницам.
  * Обращаться можно лишь по адресу (не по имени): иначе чужой сайт, открытый в браузере на одном
  * из компьютеров, мог бы добраться до сервера через подставное имя (DNS rebinding).
- * Первая настройка и панель владельца — только на самом главном компьютере: по сети работает касса.
+ * Первая настройка, восстановление пароля и панель владельца — только на самом главном компьютере: по сети работает касса.
  */
-const MAIN_ONLY = /^\/(panel(\/|$)|api\/(auth\/login|offline\/setup)(\/|$))/i
+const MAIN_ONLY = /^\/(panel(\/|$)|api\/(auth\/login|offline\/(setup|recovery))(\/|$))/i
 
 function onlyThisVenue(app: FastifyInstance) {
   app.addHook('onRequest', async (req, reply) => {

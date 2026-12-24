@@ -418,7 +418,7 @@ function openPanel() {
     title: 'NeoPos',
     icon: path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+    webPreferences: { preload: path.join(__dirname, 'preload-panel.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   })
   panelWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   panelWin.webContents.on('will-navigate', (e, url) => {
@@ -1232,7 +1232,10 @@ async function smokeCard(js, until, shot) {
   await scan(win, 'A1B2C3D4')
   r.loginEnter = !!(await name('Кассир Проба'))
   // Карту приложили на экране оплаты: чек не должен закрыться сам.
-  if (!r.loginEnter) return { ...r, ok: false }
+  if (!r.loginEnter) {
+    await shot(win, 'card-failed')
+    return { ...r, screen: await js(win, 'document.body.innerText.slice(0, 400)'), ok: false }
+  }
   const id = await kassa("const boot = await call('GET', '/bootstrap'); const c = await call('POST', '/receipts', {}); await call('POST', '/receipts/' + c.id + '/items', { productId: boot.products[0].id, qty: 1000 }); return c.id")
   if (!(await js(win, "!!document.querySelector('.cp-tile')"))) await js(win, "document.querySelector('header button.ico').click()")
   await click(win, 'Чеки')
@@ -1278,6 +1281,78 @@ async function smokeCard(js, until, shot) {
   await leave()
   await js(win, "for (const d of '4321') [...document.querySelectorAll('.pin-pad button')].find((b) => b.textContent.trim() === d).click()")
   r.ownerPin = !!(await until(win, "!!document.querySelector('.session-bar') && !document.querySelector('.pin-pad')"))
+  r.ok = Object.values(r).every(Boolean)
+  return r
+}
+
+/** Владелец забыл пароль: код из первой настройки, новый пароль, запрос в поддержку, печать нового кода. */
+async function smokeRecovery(js, until, shot, code, password) {
+  const r = {}
+  const next = crypto.randomBytes(9).toString('hex')
+  const type = (sel, v) =>
+    js(panelWin, `(() => { const el = document.querySelector('${sel}'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(v)}); el.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  const click = (text) => js(panelWin, `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '${text}').click()`)
+  const send = () => js(panelWin, "document.querySelector('form').requestSubmit()")
+  await js(panelWin, "localStorage.removeItem('neopos.token')")
+  await panelWin.loadURL(LOCAL_URL + '/panel/')
+  await until(panelWin, "document.body.innerText.includes('Забыли пароль?')")
+  await shot(panelWin, 'recovery-1-login')
+  await click('Забыли пароль?')
+  await until(panelWin, "document.body.innerText.includes('Восстановление пароля')")
+  await shot(panelWin, 'recovery-2-code')
+  await type('form input', 'AAAA-AAAA-AAAA-AAAA')
+  await send()
+  r.wrong = !!(await until(panelWin, "document.body.innerText.includes('Код неверный')"))
+  await click('Кода нет — обратиться в NeoPos')
+  r.request = /^([0-9A-Z]{4}-){13}[0-9A-Z]{4}$/.test(await until(panelWin, "document.querySelector('[data-recovery-request]')?.textContent.trim()"))
+  await shot(panelWin, 'recovery-3-support')
+  await type('form input', '00000 00000')
+  await send()
+  r.wrongAnswer = !!(await until(panelWin, "document.body.innerText.includes('Ответ не подходит')"))
+  await click('Назад')
+  await until(panelWin, "document.body.innerText.includes('Восстановление пароля')")
+  await type('form input', code.toLowerCase())
+  await send()
+  r.login = (await until(panelWin, "document.querySelector('input[type=password]') && document.querySelector('form input').value")) === 'admin'
+  await shot(panelWin, 'recovery-4-password')
+  await type('input[type=password]', next)
+  await send()
+  const second = await until(panelWin, "document.querySelector('[data-recovery-code]')?.textContent")
+  r.newCode = !!second && second !== code
+  await shot(panelWin, 'recovery-5-new-code')
+  await click('Код сохранён, войти')
+  r.signedIn = !!(await until(panelWin, "!!document.querySelector('aside nav a')"))
+  const post = (body) => js(panelWin, `fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then((x) => x.status)`)
+  r.oldPassword = (await post({ login: 'admin', password })) === 401
+  r.newPassword = (await post({ login: 'admin', password: next })) === 200
+  // Настройки: новый код и печать на USB-принтер, настроенный раньше на кассе.
+  await js(panelWin, "document.querySelector('aside nav a[href*=settings]').click()")
+  await until(panelWin, "document.querySelector('[data-recovery-card]')?.innerText.includes('Код создан')")
+  await click('Создать новый код')
+  await until(panelWin, "!!document.querySelector('[data-recovery-card] input')")
+  await type('[data-recovery-card] input', next)
+  await js(panelWin, "document.querySelector('[data-recovery-card] form').requestSubmit()")
+  r.settingsCode = !!(await until(panelWin, "!!document.querySelector('[data-recovery-card] [data-recovery-code]')"))
+  const jobs = []
+  const pipe = '\\\\.\\pipe\\neopos-usb-' + process.pid
+  const printer = net.createServer((sock) => {
+    const parts = []
+    sock.on('error', () => {})
+    sock.on('data', (d) => parts.push(d))
+    sock.on('close', () => jobs.push(Buffer.concat(parts)))
+  })
+  await new Promise((resolve) => printer.listen(pipe, resolve))
+  fakeUsb = { path: pipe, name: 'XP-80C' }
+  await click('Напечатать')
+  r.printed = !!(await until(panelWin, "document.body.innerText.includes('✓ Напечатано')")) && !!(await waitFor(async () => jobs[0]?.length > 1000, 10_000))
+  fakeUsb = null
+  printer.close()
+  const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice(8)
+  if (shots && jobs[0]) fs.writeFileSync(path.join(shots, 'recovery-print.bin'), jobs[0])
+  await js(panelWin, "document.querySelector('[data-recovery-card]').scrollIntoView({ block: 'center' })")
+  await shot(panelWin, 'recovery-6-settings')
+  // Мост печати не даёт бэк-офису ничего лишнего.
+  r.bridge = (await js(panelWin, 'Object.keys(window.neoposDesktop).sort().join()')) === 'print,printNet,usbPrint,usbPrinters'
   r.ok = Object.values(r).every(Boolean)
   return r
 }
@@ -1383,6 +1458,9 @@ async function smokeOffline() {
     }
     for (const [i, v] of ['Кафе Проба', 'Владелец', 'admin', password, '4321'].entries()) await fill(win, i, v)
     await js(win, "document.querySelector('form').requestSubmit()")
+    const ownerCode = await until(win, "document.querySelector('.recovery-code')?.textContent")
+    await shot(win, '1-recovery-code')
+    await js(win, "document.querySelector('.btn.send').click()")
     out.pin = !!(await until(win, "!!document.querySelector('.pin-pad')"))
     await shot(win, '2-pin')
     out.panelOpened = await js(win, 'window.neoposDesktop.openPanel()')
@@ -1419,6 +1497,10 @@ async function smokeOffline() {
     out.guard = await smokeGuard(js, until, shot)
     out.stock = await smokeStock(js, until, shot)
     out.card = await smokeCard(js, until, shot)
+    out.recovery = await smokeRecovery(js, until, shot, ownerCode, password)
+    // Пока владелец был в бэк-офисе, касса могла выйти сама.
+    await js(win, "if (document.querySelector('.pin-pad')) for (const d of '4321') [...document.querySelectorAll('.pin-pad button')].find((b) => b.textContent.trim() === d).click()")
+    await until(win, "!!document.querySelector('header button.ico') && !document.querySelector('.pin-pad')")
     // Копия: в папку компьютера и на «флешку»; окно показывает обе.
     const flash = fs.mkdtempSync(path.join(os.tmpdir(), 'neopos-flash-'))
     saveBackup({ extra: flash })
@@ -1451,10 +1533,11 @@ async function smokeOffline() {
     await stopServer()
     fs.rmSync(flash, { recursive: true, force: true })
     out.blocked = (fs.readFileSync(path.join(app.getPath('userData'), 'local-server.log'), 'utf8').match(/^BLOCKED/gm) ?? []).length
-    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.guests.ok && out.usb.ok && out.waiter.ok && out.guard.ok && out.stock.ok && out.card.ok && out.receipt.ok && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
+    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.guests.ok && out.usb.ok && out.waiter.ok && out.guard.ok && out.stock.ok && out.card.ok && out.recovery.ok && out.receipt.ok && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
   } catch (err) {
     out.ok = false
     out.error = String(err?.message || err)
+    await shot(win, 'error').catch(() => {})
   }
   if (!out.ok) {
     try {

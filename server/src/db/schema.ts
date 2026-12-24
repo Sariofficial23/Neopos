@@ -44,6 +44,8 @@ export const tenants = pgTable('tenants', {
    * Виден только в админ-панели, чтобы его можно было подсказать клиенту. Если владелец сменил пароль сам — пусто.
    */
   ownerPassword: text('owner_password'),
+  /** Офлайн-версия: запрос в поддержку «забыли пароль» — номер, хеш ожидаемого ответа, попытки и срок */
+  recoveryRequest: jsonb('recovery_request').$type<{ request: string; answerHash: string; tries: number; expiresAt: string }>(),
   /** Абонентская плата: тариф, сумма в месяц (сум) и дата следующего платежа */
   tariff: text('tariff').notNull().default('Standard'),
   monthlyFee: bigint('monthly_fee', { mode: 'number' }).notNull().default(0),
@@ -98,6 +100,8 @@ export const users = pgTable(
     pin: text('pin'),
     /** HMAC от номера карты для входа на кассе */
     cardHash: text('card_hash'),
+    /** Хеш кода восстановления пароля владельца (офлайн-версия); сам код не хранится */
+    recoveryHash: text('recovery_hash'),
     /** Зарплата: оклад в месяц (сум), процент от своих продаж и от обслуживания своих чеков (сотые доли процента) */
     salaryFixed: integer('salary_fixed').notNull().default(0),
     salarySalesBp: integer('salary_sales_bp').notNull().default(0),

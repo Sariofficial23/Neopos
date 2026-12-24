@@ -1,14 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api'
 import { DOWNLOAD_URL } from '../download'
+import { OFFLINE } from '../offline'
 import { LangSwitch, useI18n } from '../i18n'
 import { useSession } from '../session'
 import { ErrorNote, Field } from '../ui'
+import { Recovery } from './Recovery'
 
 export function Login() {
   const { t, tErr, lang } = useI18n()
   const { signIn } = useSession()
-  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [mode, setMode] = useState<'login' | 'register' | 'recovery'>('login')
   const [form, setForm] = useState({ venue: '', name: '', login: '', password: '' })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -58,6 +60,8 @@ export function Login() {
           <LangSwitch />
         </div>
 
+        {mode === 'recovery' && <Recovery onBack={() => setMode('login')} />}
+        {mode !== 'recovery' && (
         <form onSubmit={submit} className="card space-y-4 p-6">
           <h1 className="text-lg font-semibold">{mode === 'login' ? t('signIn') : t('signUp')}</h1>
           {mode === 'register' && (
@@ -95,7 +99,13 @@ export function Login() {
           <button className="btn btn-primary w-full" disabled={busy}>
             {mode === 'login' ? t('signIn') : t('signUp')}
           </button>
+          {OFFLINE && (
+            <button type="button" className="w-full cursor-pointer text-center text-sm text-brand-600 hover:underline" onClick={() => setMode('recovery')}>
+              {t('rcForgot')}
+            </button>
+          )}
         </form>
+        )}
 
         {allowRegister && (
           <button

@@ -8,6 +8,8 @@ import { BrandCard } from './Brand'
 import { FinanceCategoriesCard } from './FinanceCategories'
 import { PaymentMethodsCard } from './PaymentMethods'
 import { ReasonsCard } from './Reasons'
+import { OFFLINE } from '../offline'
+import { RecoveryCard } from './Recovery'
 
 export type Settings = {
   name: string
@@ -169,6 +171,7 @@ export function SettingsPage() {
         </form>
       )}
       <div className="mt-5 space-y-5">
+        {OFFLINE && <RecoveryCard />}
         <PaymentMethodsCard />
         <ReasonsCard />
         <BrandCard />

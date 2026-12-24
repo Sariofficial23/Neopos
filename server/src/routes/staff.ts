@@ -301,7 +301,7 @@ export function staffRoutes(app: FastifyInstance, db: DB) {
     // Мягкое удаление: чеки сотрудника остаются в отчётах. Логин, ПИН и карта освобождаются.
     await db
       .update(users)
-      .set({ deletedAt: new Date(), active: false, login: null, passwordHash: null, pinHash: null, pin: null, cardHash: null })
+      .set({ deletedAt: new Date(), active: false, login: null, passwordHash: null, recoveryHash: null, pinHash: null, pin: null, cardHash: null })
       .where(eq(users.id, id))
     return { ok: true }
   })

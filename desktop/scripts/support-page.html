@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>NeoPos — восстановление пароля</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #f3f2fb; color: #17132b; font: 16px/1.5 'Segoe UI', system-ui, sans-serif; }
+  main { width: 100%; max-width: 560px; padding: 32px; border-radius: 20px; background: #fff; box-shadow: 0 12px 40px #2c1f6b1f; }
+  h1 { margin: 0 0 16px; font-size: 22px; }
+  .warn { margin: 0 0 20px; padding: 12px 16px; border-radius: 12px; background: #fff6e0; color: #6b4700; }
+  label { display: block; margin-bottom: 6px; font-weight: 600; }
+  textarea { width: 100%; height: 96px; padding: 12px; border: 1px solid #c9c5e0; border-radius: 12px; font: 18px/1.5 Consolas, monospace; text-transform: uppercase; resize: vertical; }
+  textarea:focus-visible, button:focus-visible { outline: 3px solid #5b45e066; border-color: #5b45e0; }
+  #msg { min-height: 24px; margin: 8px 0 0; color: #b3261e; }
+  #out { margin-top: 12px; padding: 20px; border-radius: 16px; background: #efecff; text-align: center; }
+  #answer { font: 700 40px/1.2 Consolas, monospace; letter-spacing: 2px; user-select: all; }
+  button { margin-top: 12px; padding: 10px 20px; border: 0; border-radius: 10px; background: #5b45e0; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  small { display: block; margin-top: 20px; color: #6a6582; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Клиент забыл пароль</h1>
+  <p class="warn"><b>Сначала убедитесь, что это владелец.</b> Перезвоните ему на номер, который у вас записан. С ответом можно войти в бэк-офис.</p>
+  <label for="req">Номер запроса от клиента</label>
+  <textarea id="req" autofocus spellcheck="false" autocomplete="off" placeholder="XXXX-XXXX-XXXX-…"></textarea>
+  <p id="msg" role="alert"></p>
+  <div id="out" hidden>
+    <div>Продиктуйте ответ:</div>
+    <div id="answer"></div>
+    <button id="copy" type="button">Скопировать</button>
+  </div>
+  <small>В этом файле секретный ключ. Никому его не отправляйте и не выкладывайте в интернет. Сделайте копию на флешку: без этого файла ответы не создать.</small>
+</main>
+<script>
+const KEY = /*KEY*/null/*END*/
+const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+const $ = (id) => document.getElementById(id)
+
+function parse(text) {
+  // Из QR-кода приходит «NEOPOS XXXX-…»; лишние слова вокруг номера не мешают.
+  const s = text.toUpperCase().replace(/NEOPOS/g, ' ').replace(/[\s-]/g, '').replace(/[OО]/g, '0').replace(/[IL]/g, '1')
+  if (!s) return null
+  if (/[^0-9A-HJKMNP-TV-Z]/.test(s)) throw 'В номере есть лишние символы.'
+  if (s.length !== 56) throw 'Введено символов: ' + s.length + ' из 56.'
+  const out = []
+  let acc = 0, bits = 0
+  for (const c of s) {
+    acc = (acc << 5) | ALPHABET.indexOf(c)
+    bits += 5
+    if (bits >= 8) { bits -= 8; out.push((acc >> bits) & 255); acc &= (1 << bits) - 1 }
+  }
+  return new Uint8Array(out)
+}
+
+async function answerFor(bytes) {
+  const raw = bytes.slice(0, 32)
+  const prefix = new TextEncoder().encode('neopos-recovery-request-v1')
+  const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array([...prefix, ...raw])))
+  if ([0, 1, 2].some((i) => sum[i] !== bytes[32 + i])) throw 'В номере опечатка: проверьте символы.'
+  let priv
+  try { priv = await crypto.subtle.importKey('jwk', KEY, { name: 'X25519' }, false, ['deriveBits']) }
+  catch { throw 'Браузер устарел: обновите Chrome или Edge и откройте файл снова.' }
+  const pub = await crypto.subtle.importKey('raw', raw, { name: 'X25519' }, false, [])
+  const shared = await crypto.subtle.deriveBits({ name: 'X25519', public: pub }, priv, 256)
+  const hkdf = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveBits'])
+  const okm = await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: raw, info: new TextEncoder().encode('neopos-recovery-answer-v1') }, hkdf, 64)
+  return (new DataView(okm).getBigUint64(0) % 10000000000n).toString().padStart(10, '0')
+}
+
+let turn = 0
+$('req').addEventListener('input', async () => {
+  const mine = ++turn
+  $('out').hidden = true
+  $('msg').textContent = ''
+  try {
+    const bytes = parse($('req').value)
+    const answer = bytes && (await answerFor(bytes))
+    if (mine !== turn || !answer) return
+    $('answer').textContent = answer.slice(0, 5) + ' ' + answer.slice(5)
+    $('out').hidden = false
+  } catch (e) {
+    if (mine === turn) $('msg').textContent = typeof e === 'string' ? e : 'Не получилось посчитать ответ.'
+  }
+})
+$('copy').addEventListener('click', async () => {
+  await navigator.clipboard.writeText($('answer').textContent)
+  $('copy').textContent = 'Скопировано'
+  setTimeout(() => ($('copy').textContent = 'Скопировать'), 1500)
+})
+</script>
+</body>
+</html>

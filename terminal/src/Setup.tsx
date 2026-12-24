@@ -40,6 +40,7 @@ function FirstRun({ t, tErr, lang, setLang, onDone }: Props) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [join, setJoin] = useState(false)
+  const [code, setCode] = useState('')
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -47,11 +48,11 @@ function FirstRun({ t, tErr, lang, setLang, onDone }: Props) {
     setError('')
     try {
       const terminal = lang === 'ru' ? 'Касса 1' : 'Kassa 1'
-      const res = await api<{ deviceToken: string }>('/offline/setup', { method: 'POST', body: { ...form, terminal, lang }, as: 'none' })
+      const res = await api<{ deviceToken: string; recoveryCode: string }>('/offline/setup', { method: 'POST', body: { ...form, terminal, lang }, as: 'none' })
       device.set(res.deviceToken)
       // Бэк-офис открывается с того же адреса: пусть сразу будет на выбранном языке.
       localStorage.setItem('neopos.lang', lang)
-      onDone()
+      setCode(res.recoveryCode)
     } catch (err) {
       setError(tErr(err instanceof ApiError ? err.code : 'internal'))
     } finally {
@@ -68,6 +69,21 @@ function FirstRun({ t, tErr, lang, setLang, onDone }: Props) {
     setBusy(false)
     if (res.error !== 'cancelled') setError(t(res.error === 'bad_backup' ? 'bkBad' : 'lanErr.failed'))
   }
+
+  // Код показываем один раз: в программе хранится только его отпечаток.
+  if (code)
+    return (
+      <div className="center" data-scene="ocean">
+        <div className="card glass">
+          <div className="brand">{t('rcTitle')}</div>
+          <div className="recovery-code">{code}</div>
+          <div className="muted">{t('rcHint')}</div>
+          <button className="btn send wide" onClick={onDone}>
+            {t('rcSaved')}
+          </button>
+        </div>
+      </div>
+    )
 
   if (join) return <JoinMain t={t} onBack={() => setJoin(false)} />
 
