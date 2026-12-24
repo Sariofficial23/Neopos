@@ -1120,6 +1120,61 @@ async function smokeGuard(js, until, shot) {
   return r
 }
 
+/** Склад: техкарта с новым ингредиентом, продажа на кассе списала его, инвентаризация показала недостачу. */
+async function smokeStock(js, until, shot) {
+  const r = {}
+  const kassa = (body) => js(win, `(async () => { const call = (m, p, b) => fetch('/api/pos' + p, { method: m, headers: { ...(b ? { 'Content-Type': 'application/json' } : {}), Authorization: 'Bearer ' + sessionStorage.getItem('neopos.pos.session') }, body: b ? JSON.stringify(b) : undefined }).then((x) => x.json()); ${body} })()`)
+  const set = (el, v) =>
+    js(panelWin, `(() => { const el = ${el}; Object.getOwnPropertyDescriptor((el.tagName === 'SELECT' ? HTMLSelectElement : HTMLInputElement).prototype, 'value').set.call(el, '${v}'); el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })) })()`)
+  const submit = () => js(panelWin, "[...document.querySelectorAll('[role=dialog] form')].at(-1).requestSubmit()")
+  const tab = (text) => js(panelWin, `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === '${text}').click()`)
+  await js(panelWin, 'window.confirm = () => true; 1')
+  const dish = await kassa("return (await call('GET', '/bootstrap')).products[0]")
+  await js(panelWin, "document.querySelector('aside nav a[href*=menu]').click()")
+  const row = `[...document.querySelectorAll('tbody tr')].find((x) => x.textContent.includes(${JSON.stringify(dish.name.ru)}))`
+  await until(panelWin, `!!${row}`)
+  await js(panelWin, `[...${row}.querySelectorAll('button')].find((b) => b.textContent.includes('Техкарта')).click()`)
+  await until(panelWin, "!!document.querySelector('[data-recipe-line] select')")
+  await set("document.querySelector('[data-recipe-line] select')", 'new')
+  await until(panelWin, "document.querySelectorAll('[role=dialog]').length === 2")
+  const last = "[...document.querySelectorAll('[role=dialog]')].at(-1)"
+  await set(`${last}.querySelectorAll('input')[1]`, 'Рис Проба')
+  await set(`${last}.querySelectorAll('input')[2]`, '20000')
+  await submit()
+  await until(panelWin, "document.querySelectorAll('[role=dialog]').length === 1 && document.querySelector('[data-recipe-line] select').value.length > 10")
+  await set("document.querySelector('[data-recipe-line] input')", '250')
+  await sleep(300)
+  await shot(panelWin, 'stock-1-recipe')
+  await submit()
+  // 250 г по 20 000 за кг
+  r.cost = !!(await until(panelWin, `!document.querySelector('[role=dialog]') && ${row}?.textContent.includes('✓ Техкарта') && /5\\s000/.test(${row}.textContent)`))
+  await js(panelWin, "document.querySelector('aside nav a[href*=supplies]').click()")
+  await until(panelWin, "[...document.querySelectorAll('[role=tab]')].some((b) => b.textContent === 'Инвентаризация')")
+  await tab('Инвентаризация')
+  const count = async (value) => {
+    await until(panelWin, "[...document.querySelectorAll('button')].some((b) => b.textContent.includes('Начать инвентаризацию'))")
+    await js(panelWin, "[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Начать инвентаризацию')).click()")
+    const field = "[...document.querySelectorAll('[data-count-row]')].find((x) => x.textContent.includes('Рис Проба'))"
+    await until(panelWin, `!!${field}`)
+    const blind = await js(panelWin, `${field}.querySelector('input').value === ''`)
+    await set(`${field}.querySelector('input')`, value)
+    await sleep(300)
+    await submit()
+    await until(panelWin, "!document.querySelector('[role=dialog]') && !!document.querySelector('tbody tr.cursor-pointer')")
+    return blind
+  }
+  r.blind = await count('10')
+  r.sold = await kassa(`const c = await call('POST', '/receipts', {}); const f = await call('POST', '/receipts/' + c.id + '/items', { productId: '${dish.id}', qty: 4000 }); const cash = (await call('GET', '/bootstrap')).paymentMethods.find((m) => m.kind === 'cash').id; return !!(await call('POST', '/receipts/' + c.id + '/pay', { payments: [{ methodId: cash, amount: f.total }] })).receipt`)
+  await count('8,5')
+  await until(panelWin, "document.querySelectorAll('tbody tr').length === 2")
+  await js(panelWin, "document.querySelector('tbody tr').click()")
+  // Было 10 кг, по чекам ушёл 1 кг, насчитали 8,5: не хватает 0,5 кг = 2 порции
+  r.shortage = !!(await until(panelWin, "(() => { const t = document.querySelector('[role=dialog]')?.innerText ?? ''; return t.includes('9 кг') && t.includes('−0,5') && t.includes('≈ 2 порц.') })()"))
+  await shot(panelWin, 'stock-2-count')
+  r.ok = Object.values(r).every(Boolean)
+  return r
+}
+
 /** USB-принтер от кабеля до чека: появился в «Устройствах», пробная печать, настройка, чек, кабель вынули. */
 async function smokeUsb(js, until, shot) {
   const r = {}
@@ -1255,6 +1310,7 @@ async function smokeOffline() {
     out.receipt = await smokeReceipt(js, until, shot)
     out.waiter = await smokeWaiter(js, until, shot)
     out.guard = await smokeGuard(js, until, shot)
+    out.stock = await smokeStock(js, until, shot)
     // Копия: в папку компьютера и на «флешку»; окно показывает обе.
     const flash = fs.mkdtempSync(path.join(os.tmpdir(), 'neopos-flash-'))
     saveBackup({ extra: flash })
@@ -1287,7 +1343,7 @@ async function smokeOffline() {
     await stopServer()
     fs.rmSync(flash, { recursive: true, force: true })
     out.blocked = (fs.readFileSync(path.join(app.getPath('userData'), 'local-server.log'), 'utf8').match(/^BLOCKED/gm) ?? []).length
-    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.guests.ok && out.usb.ok && out.waiter.ok && out.guard.ok && out.receipt.ok && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
+    out.ok = out.firstRun && out.pin && out.panel && out.noSubscription && out.shift && out.hall && out.guests.ok && out.usb.ok && out.waiter.ok && out.guard.ok && out.stock.ok && out.receipt.ok && out.kept && out.backup.join() === 'true,true' && out.backupDialog && out.restoreRefused && out.restored && out.pinAfterRestore && out.blocked === 0
   } catch (err) {
     out.ok = false
     out.error = String(err?.message || err)

@@ -3,6 +3,7 @@ import { api, ApiError, money, type Category, type Department, type L10n, type P
 import { useI18n } from '../i18n'
 import { useSession } from '../session'
 import { PhotoField, photoUrl, Thumb } from '../Photo'
+import { RecipeModal } from './Recipe'
 import { ErrorNote, Field, Modal, Segmented, Switch, TILE_COLORS, Toggle } from '../ui'
 
 type Tab = 'products' | 'categories' | 'departments'
@@ -53,6 +54,7 @@ export function MenuPage() {
   const [pageError, setPageError] = useState<string | null>(null)
 
   const [pDraft, setPDraft] = useState<ProductDraft | null>(null)
+  const [recipeOf, setRecipeOf] = useState<Product | null>(null)
   const [cDraft, setCDraft] = useState<CategoryDraft | null>(null)
   const [dDraft, setDDraft] = useState<DepartmentDraft | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -368,7 +370,15 @@ export function MenuPage() {
                       <td className="px-4 py-3 text-center">
                         <Switch label={t('stopList')} tone="red" checked={p.stopped} disabled={!canEdit || view === 'deleted'} onChange={(v) => void flag(p, { stopped: v })} />
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="whitespace-nowrap px-4 py-3 text-right">
+                        {canEdit && view === 'all' && (
+                          <button
+                            className={`mr-4 cursor-pointer text-sm font-medium hover:underline ${p.hasRecipe ? 'text-emerald-700' : 'text-slate-500'}`}
+                            onClick={() => setRecipeOf(p)}
+                          >
+                            {p.hasRecipe ? '✓' : '+'} {t('recipe')}
+                          </button>
+                        )}
                         {canEdit && view === 'deleted' && (
                           <button className="cursor-pointer text-sm font-medium text-brand-600 hover:underline" onClick={() => void restore(p)}>
                             {t('restore')}
@@ -485,11 +495,12 @@ export function MenuPage() {
                   onChange={(e) => setPDraft({ ...pDraft, price: e.target.value.replace(/\D/g, '').slice(0, 10) })}
                 />
               </Field>
-              <Field label={`${t('cost')}, ${t('sum')}`} hint={t('costHint')}>
+              <Field label={`${t('cost')}, ${t('sum')}`} hint={pDraft.hasRecipe ? t('costByRecipe') : t('costHint')}>
                 <input
                   className="input tabular-nums"
                   inputMode="numeric"
                   placeholder="0"
+                  disabled={pDraft.hasRecipe}
                   value={pDraft.cost}
                   onChange={(e) => setPDraft({ ...pDraft, cost: e.target.value.replace(/\D/g, '').slice(0, 10) })}
                 />
@@ -560,6 +571,17 @@ export function MenuPage() {
             )}
           </form>
         </Modal>
+      )}
+
+      {recipeOf && (
+        <RecipeModal
+          product={recipeOf}
+          onClose={() => setRecipeOf(null)}
+          onSaved={async () => {
+            await load()
+            setRecipeOf(null)
+          }}
+        />
       )}
 
       {/* ───── Окно категории ───── */}

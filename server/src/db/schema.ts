@@ -148,11 +148,11 @@ export const products = pgTable(
     tenantId: tenantRef(),
     categoryId: uuid('category_id').references(() => categories.id),
     departmentId: uuid('department_id').references(() => departments.id),
-    /** goods — готовый товар. Позже добавятся dish (тех. карта) и др. */
+    /** goods — позиция меню (с техкартой это блюдо), ingredient — продукт со склада, на кассе не виден */
     type: text('type').notNull().default('goods'),
     name: jsonb('name').$type<L10n>().notNull(),
     price: money('price'),
-    /** Себестоимость единицы, вводится вручную (позже будет считаться по тех. карте) */
+    /** Себестоимость единицы: вручную, по приходам или, если есть техкарта, по ней */
     cost: money('cost'),
     barcode: text('barcode'),
     image: text('image'),
@@ -162,6 +162,8 @@ export const products = pgTable(
     /** Учёт остатка: включается первым приходом. Остаток в тысячных (1000 = 1 шт), может уйти в минус. */
     trackStock: boolean('track_stock').notNull().default(false),
     stock: integer('stock').notNull().default(0),
+    /** На сколько порций записана техкарта, в тысячных: 10000 — «на 10 порций» */
+    recipeYield: integer('recipe_yield').notNull().default(1000),
     favorite: boolean('favorite').notNull().default(false),
     /** Стоп-лист: временно снят с продажи */
     stopped: boolean('stopped').notNull().default(false),
@@ -660,7 +662,7 @@ export const itemMedia = pgTable(
 
 /**
  * Приход: накладная от поставщика. Увеличивает остаток товара и пересчитывает его себестоимость
- * как среднюю взвешенную. Это не полный склад: без тех. карт, перемещений и инвентаризации.
+ * как среднюю взвешенную.
  */
 export const supplies = pgTable(
   'supplies',
@@ -699,4 +701,104 @@ export const supplyItems = pgTable(
     total: bigint('total', { mode: 'number' }).notNull(),
   },
   (t) => [index('supply_items_supply_idx').on(t.supplyId), index('supply_items_product_idx').on(t.productId)],
+)
+
+// ───────────── Склад: техкарты, движение, списания и инвентаризация ─────────────
+
+/** Техкарта: сколько ингредиента уходит на блюдо (на products.recipeYield порций). */
+export const recipeItems = pgTable(
+  'recipe_items',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    ingredientId: uuid('ingredient_id')
+      .notNull()
+      .references(() => products.id),
+    /** Тысячные: граммы, миллилитры или тысячные доли штуки */
+    qty: integer('qty').notNull(),
+    sort: integer('sort').notNull().default(0),
+  },
+  (t) => [uniqueIndex('recipe_items_uq').on(t.productId, t.ingredientId), index('recipe_items_ingredient_idx').on(t.ingredientId), index('recipe_items_tenant_idx').on(t.tenantId)],
+)
+
+export type StockFlow = {
+  /** Было после прошлой инвентаризации */
+  start: number
+  supplied: number
+  /** Ушло по чекам: сам товар и в составе блюд */
+  sold: number
+  writtenOff: number
+  /** Подано по ещё не оплаченным чекам */
+  open: number
+  /** Ушло бы на блюда, которые удалили после отправки на кухню: возможное объяснение недостачи */
+  voided: number
+}
+
+/** Документы склада: списание (испортилось) и инвентаризация (пересчитали руками). */
+export const stockDocs = pgTable(
+  'stock_docs',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    /** writeoff | count */
+    kind: text('kind').notNull(),
+    number: integer('number').notNull(),
+    note: text('note'),
+    /** Списание — сумма списанного; инвентаризация — недостача */
+    total: bigint('total', { mode: 'number' }).notNull().default(0),
+    /** Инвентаризация: сумма излишка */
+    surplus: bigint('surplus', { mode: 'number' }).notNull().default(0),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('stock_docs_tenant_idx').on(t.tenantId, t.kind, t.createdAt)],
+)
+
+export const stockDocItems = pgTable(
+  'stock_doc_items',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    docId: uuid('doc_id')
+      .notNull()
+      .references(() => stockDocs.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id),
+    /** Списано или насчитано, тысячные */
+    qty: integer('qty').notNull(),
+    /** Инвентаризация: сколько должно было быть */
+    expected: integer('expected'),
+    /** Первый пересчёт: сравнивать не с чем, это начальный остаток */
+    first: boolean('first').notNull().default(false),
+    /** Себестоимость единицы на тот момент */
+    cost: bigint('cost', { mode: 'number' }).notNull().default(0),
+    flow: jsonb('flow').$type<StockFlow>(),
+    /** Скольким порциям равна недостача: блюдо, на которое этот продукт уходит чаще всего */
+    portions: jsonb('portions').$type<{ name: L10n; qty: number }>(),
+  },
+  (t) => [index('stock_doc_items_doc_idx').on(t.docId), index('stock_doc_items_product_idx').on(t.productId)],
+)
+
+/** Журнал остатков: каждое изменение, плюс — пришло, минус — ушло. */
+export const stockMovements = pgTable(
+  'stock_movements',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    /** supply | sale | cook | writeoff | count */
+    kind: text('kind').notNull(),
+    qty: integer('qty').notNull(),
+    receiptId: uuid('receipt_id').references(() => receipts.id, { onDelete: 'cascade' }),
+    /** Приход, списание или инвентаризация */
+    docId: uuid('doc_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('stock_movements_product_idx').on(t.productId, t.createdAt), index('stock_movements_receipt_idx').on(t.receiptId), index('stock_movements_tenant_idx').on(t.tenantId)],
 )

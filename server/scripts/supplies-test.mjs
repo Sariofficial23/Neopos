@@ -30,7 +30,8 @@ const stockOf = async (id) => (await j('GET', '/stock', null, panel)).products.f
 
 ok('new product has no stock tracking', (await stockOf(cola.id)).trackStock === false)
 ok('empty supply -> 400', (await j('POST', '/supplies', { items: [] }, panel)).s === 400)
-ok('weighted product cannot be supplied', (await j('POST', '/supplies', { items: [{ productId: kg.id, qty: 1000, cost: 1000 }] }, panel)).error === 'supply_only_pieces')
+const sk = await j('POST', '/supplies', { items: [{ productId: kg.id, qty: 1500, cost: 40000 }] }, panel)
+ok('goods sold by weight are supplied in kilograms', sk.s === 200 && (await stockOf(kg.id)).stock === 1500 && (await j('GET', '/supplies/' + sk.id, null, panel)).total === 60000)
 
 const s1 = await j('POST', '/supplies', { supplier: 'Coca-Cola', items: [{ productId: cola.id, qty: 10000, cost: 6000 }] }, panel)
 ok('first supply', s1.s === 200 && s1.number > 0)
@@ -68,6 +69,7 @@ ok('refund puts the goods back', (await j('POST', `/pos/receipts/${r.id}/refund`
 ok('delete supply reduces stock, keeps cost', (await j('DELETE', '/supplies/' + s2.id, null, panel)).ok === true && (await stockOf(cola.id)).stock === 10000 && (await stockOf(cola.id)).cost === 7000)
 
 await j('DELETE', '/supplies/' + s1.id, null, panel)
+await j('DELETE', '/supplies/' + sk.id, null, panel)
 await j('DELETE', '/products/' + cola.id, null, panel)
 await j('DELETE', '/products/' + kg.id, null, panel)
 await j('PATCH', '/roles/' + adminRole.id, pick(adminRole), panel)

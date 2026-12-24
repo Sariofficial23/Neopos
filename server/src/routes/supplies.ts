@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { HttpError, makeAuthGuards } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
+import { moveStock, recalcDishCosts, recipesOf } from '../stock.js'
 
-const { supplies, supplyItems, products, users, categories } = schema
+const { supplies, supplyItems, products, users } = schema
 
 const idParam = z.object({ id: z.string().uuid() })
 const body = z.object({
@@ -26,7 +27,7 @@ const body = z.object({
 })
 
 /**
- * «Приход товаров» для штучных товаров: накладная увеличивает остаток и пересчитывает себестоимость.
+ * «Приход»: накладная с товарами и ингредиентами увеличивает остаток и пересчитывает себестоимость.
  * Себестоимость — средняя взвешенная: (остаток × старая цена + приход × новая цена) / новый остаток.
  * Если остатка не было (или он ушёл в минус), себестоимостью становится цена прихода.
  */
@@ -62,7 +63,7 @@ export function supplyRoutes(app: FastifyInstance, db: DB) {
     const [s] = await db.select().from(supplies).where(and(eq(supplies.id, id), eq(supplies.tenantId, tenantId)))
     if (!s) throw new HttpError(404, 'not_found')
     const items = await db
-      .select({ id: supplyItems.id, productId: supplyItems.productId, name: products.name, qty: supplyItems.qty, cost: supplyItems.cost, total: supplyItems.total })
+      .select({ id: supplyItems.id, productId: supplyItems.productId, name: products.name, unit: products.unit, qty: supplyItems.qty, cost: supplyItems.cost, total: supplyItems.total })
       .from(supplyItems)
       .innerJoin(products, eq(products.id, supplyItems.productId))
       .where(eq(supplyItems.supplyId, id))
@@ -86,8 +87,8 @@ export function supplyRoutes(app: FastifyInstance, db: DB) {
         .from(products)
         .where(and(eq(products.tenantId, tenantId), inArray(products.id, [...merged.keys()]), isNull(products.deletedAt)))
       if (found.length !== merged.size) throw new HttpError(400, 'bad_product')
-      // Приход ведём только для штучных товаров.
-      if (found.some((p) => p.unit !== 'pcs' || p.byWeight)) throw new HttpError(400, 'supply_only_pieces')
+      // У блюда с техкартой своего остатка нет: приходуют его ингредиенты.
+      if ((await recipesOf(tx, tenantId, found.map((p) => p.id))).size) throw new HttpError(400, 'dish_has_recipe')
 
       const [{ max }] = await tx
         .select({ max: sql<number>`coalesce(max(${supplies.number}), 0)::int`.mapWith(Number) })
@@ -115,8 +116,10 @@ export function supplyRoutes(app: FastifyInstance, db: DB) {
         const newStock = old + l.qty
         // Средняя взвешенная; при нулевом или отрицательном остатке — просто цена прихода.
         const cost = old > 0 ? Math.round((old * l.product.cost + l.qty * l.cost) / newStock) : l.cost
-        await tx.update(products).set({ trackStock: true, stock: newStock, cost }).where(eq(products.id, l.product.id))
+        await tx.update(products).set({ trackStock: true, stock: old, cost }).where(eq(products.id, l.product.id))
       }
+      await moveStock(tx, tenantId, lines.map((l) => ({ productId: l.product.id, kind: 'supply' as const, qty: l.qty })), { docId: s.id })
+      await recalcDishCosts(tx, tenantId, { ingredientIds: lines.map((l) => l.product.id) })
       return { id: s.id, number: s.number }
     })
   })
@@ -129,49 +132,9 @@ export function supplyRoutes(app: FastifyInstance, db: DB) {
       const [s] = await tx.select({ id: supplies.id }).from(supplies).where(and(eq(supplies.id, id), eq(supplies.tenantId, tenantId)))
       if (!s) throw new HttpError(404, 'not_found')
       const items = await tx.select({ productId: supplyItems.productId, qty: supplyItems.qty }).from(supplyItems).where(eq(supplyItems.supplyId, id))
-      for (const i of items) await tx.update(products).set({ stock: sql`${products.stock} - ${i.qty}` }).where(eq(products.id, i.productId))
+      await moveStock(tx, tenantId, items.map((i) => ({ productId: i.productId, kind: 'supply' as const, qty: -i.qty })), { docId: id })
       await tx.delete(supplies).where(eq(supplies.id, id))
       return { ok: true }
     })
   })
-
-  /** Остатки: товары с учётом, их количество, себестоимость и стоимость остатка. */
-  app.get('/api/stock', view, async (req) => {
-    const tenantId = req.auth.tenantId
-    const rows = await db
-      .select({ id: products.id, name: products.name, category: categories.name, price: products.price, cost: products.cost, stock: products.stock, trackStock: products.trackStock, unit: products.unit, byWeight: products.byWeight })
-      .from(products)
-      .leftJoin(categories, eq(categories.id, products.categoryId))
-      .where(and(eq(products.tenantId, tenantId), isNull(products.deletedAt)))
-      .orderBy(asc(products.sort), asc(products.createdAt))
-    const pieces = rows.filter((p) => p.unit === 'pcs' && !p.byWeight)
-    return {
-      /** Все штучные товары — для выбора в накладной */
-      products: pieces.map((p) => ({ id: p.id, name: p.name, category: p.category, price: p.price, cost: p.cost, stock: p.stock, trackStock: p.trackStock })),
-      /** Стоимость остатков по себестоимости */
-      value: pieces.filter((p) => p.trackStock && p.stock > 0).reduce((a, p) => a + Math.round((p.stock * p.cost) / 1000), 0),
-    }
-  })
-}
-
-/**
- * Изменяет остаток товаров чека: при оплате списывает (sign = -1), при возврате и повторном открытии возвращает (+1).
- * Затрагивает только товары с включённым учётом; угощение тоже списывается — его съели.
- */
-export async function adjustStockForReceipt(tx: Parameters<Parameters<DB['transaction']>[0]>[0], receiptId: string, sign: 1 | -1, fromSync = false) {
-  // На главном терминале остаток не трогаем: его считает облако по присланным чекам и возвращает при обмене.
-  if (process.env.NEOPOS_LOCAL === '1' && !fromSync) return
-  const { receiptItems } = schema
-  const items = await tx
-    .select({ productId: receiptItems.productId, qty: sql<number>`sum(${receiptItems.qty})::int`.mapWith(Number) })
-    .from(receiptItems)
-    .where(and(eq(receiptItems.receiptId, receiptId), isNull(receiptItems.voidedAt)))
-    .groupBy(receiptItems.productId)
-  for (const i of items) {
-    if (!i.productId) continue
-    await tx
-      .update(products)
-      .set({ stock: sql`${products.stock} + ${sign * i.qty}` })
-      .where(and(eq(products.id, i.productId), eq(products.trackStock, true)))
-  }
 }

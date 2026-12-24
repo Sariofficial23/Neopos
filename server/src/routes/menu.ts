@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { HttpError, makeAuthGuards } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
+import { recipesOf } from '../stock.js'
 
 const idParam = z.object({ id: z.string().uuid() })
 
@@ -59,7 +60,7 @@ export function menuRoutes(app: FastifyInstance, db: DB) {
   }
   const view = { preHandler: allow(['menu.view', 'menu.edit']) }
   const edit = { preHandler: allow(['menu.edit']) }
-  const { departments, categories, products, itemMedia } = schema
+  const { departments, categories, products, itemMedia, recipeItems } = schema
 
   // ───────────── Отделы ─────────────
 
@@ -201,11 +202,14 @@ export function menuRoutes(app: FastifyInstance, db: DB) {
   // ?deleted=1 — вкладка «Удалено»: товары, убранные из меню, их можно вернуть.
   app.get('/api/products', view, async (req) => {
     const deleted = (req.query as { deleted?: string }).deleted === '1'
-    return db
+    const recipes = await recipesOf(db, req.auth.tenantId)
+    // Ингредиенты живут на складе, в меню их нет.
+    const rows = await db
       .select()
       .from(products)
-      .where(and(eq(products.tenantId, req.auth.tenantId), deleted ? isNotNull(products.deletedAt) : isNull(products.deletedAt)))
+      .where(and(eq(products.tenantId, req.auth.tenantId), ne(products.type, 'ingredient'), deleted ? isNotNull(products.deletedAt) : isNull(products.deletedAt)))
       .orderBy(asc(products.sort), asc(products.createdAt))
+    return rows.map((p) => ({ ...p, hasRecipe: recipes.has(p.id) }))
   })
 
   /** Вернуть удалённый товар в меню. Возвращается выключенным — владелец сам включит продажу. */
@@ -297,10 +301,14 @@ export function menuRoutes(app: FastifyInstance, db: DB) {
     await assertRefs(tenantId, body.categoryId, body.departmentId)
     const barcode = body.barcode || null
     if (barcode) await assertBarcodeFree(tenantId, barcode, id)
+    // Себестоимость блюда считает техкарта, вручную её не меняют.
+    const { cost, ...rest } = body
+    const byRecipe = (await recipesOf(db, tenantId, [id])).has(id)
     const [row] = await db
       .update(products)
       .set({
-        ...body,
+        ...rest,
+        ...(byRecipe ? {} : { cost }),
         barcode,
         categoryId: body.categoryId ?? null,
         departmentId: body.departmentId ?? null,
@@ -331,6 +339,13 @@ export function menuRoutes(app: FastifyInstance, db: DB) {
   // Мягкое удаление: товар остаётся в старых чеках и отчётах, штрих-код освобождается.
   app.delete('/api/products/:id', edit, async (req) => {
     const { id } = idParam.parse(req.params)
+    const [used] = await db
+      .select({ id: products.id })
+      .from(recipeItems)
+      .innerJoin(products, eq(products.id, recipeItems.productId))
+      .where(and(eq(recipeItems.ingredientId, id), eq(recipeItems.tenantId, req.auth.tenantId), isNull(products.deletedAt)))
+      .limit(1)
+    if (used) throw new HttpError(409, 'in_recipe')
     const [row] = await db
       .update(products)
       .set({ deletedAt: new Date(), active: false })

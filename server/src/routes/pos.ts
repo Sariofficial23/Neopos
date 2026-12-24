@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import {
@@ -14,7 +14,7 @@ import {
 import { schema, type DB } from '../db/index.js'
 import { brandImages } from './brand.js'
 import { addCustomerOperation, cancelReceiptDebt, customerOf } from './customers.js'
-import { adjustStockForReceipt } from './supplies.js'
+import { adjustStockForReceipt } from '../stock.js'
 import { approve, billMinutes, shareOf, wasBilled } from './approval.js'
 import { askGuestsOf, autoLogoutOf, billAlertOf, blindCloseOf, dayStartOf, openingCheckOf } from './settings.js'
 import { numberBase } from './sync.js'
@@ -303,7 +303,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       .where(live(schema.departments))
     const [cats, prods, hallRows, tableRows, sales, methods, reasonRows] = await Promise.all([
       db.select().from(categories).where(and(live(categories), eq(categories.active, true))).orderBy(asc(categories.sort), asc(categories.createdAt)),
-      db.select().from(products).where(and(live(products), eq(products.active, true))).orderBy(asc(products.sort), asc(products.createdAt)),
+      db.select().from(products).where(and(live(products), eq(products.active, true), ne(products.type, 'ingredient'))).orderBy(asc(products.sort), asc(products.createdAt)),
       db.select().from(halls).where(live(halls)).orderBy(asc(halls.sort), asc(halls.name)),
       db.select().from(tables).where(live(tables)),
       db.select().from(saleTypes).where(and(eq(saleTypes.tenantId, tenantId), eq(saleTypes.active, true))).orderBy(asc(saleTypes.sort)),
@@ -874,7 +874,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
         .select()
         .from(products)
         .where(and(eq(products.id, body.productId), eq(products.tenantId, tenantId), isNull(products.deletedAt)))
-      if (!p || !p.active) throw new HttpError(400, 'bad_product')
+      if (!p || !p.active || p.type === 'ingredient') throw new HttpError(400, 'bad_product')
       if (p.stopped) throw new HttpError(409, 'product_stopped')
 
       // Ещё не отправленная строка с тем же товаром — просто увеличиваем количество.
@@ -1071,7 +1071,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       await cancelReceiptDebt(tx, req.auth, r)
       await tx.delete(payments).where(eq(payments.receiptId, id))
       await tx.update(receipts).set({ status: 'open', closedAt: null, billPrinted: false, suspicious: true }).where(eq(receipts.id, id))
-      await adjustStockForReceipt(tx, id, 1)
+      await adjustStockForReceipt(tx, id, 'reopened')
       await log(tx, req, id, 'receipt.reopen', { number: r.number, total: r.total, ...okay }, true)
       return fullReceipt(tx, tenantId, id)
     })
@@ -1403,7 +1403,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       const okay = await approve(tx, req, { perm: 'receipt.refund', reason: true })
       await cancelReceiptDebt(tx, req.auth, r)
       await tx.update(receipts).set({ status: 'refunded', suspicious: true }).where(eq(receipts.id, id))
-      await adjustStockForReceipt(tx, id, 1)
+      await adjustStockForReceipt(tx, id, 'refunded')
       await log(tx, req, id, 'receipt.refund', { number: r.number, total: r.total, ...okay }, true)
       return fullReceipt(tx, tenantId, id)
     })
@@ -1488,7 +1488,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       await tx.update(receipts).set({ discountKind: 'percent', discountValue: 100 }).where(eq(receipts.id, id))
       await recalc(tx, id)
       await tx.update(receipts).set({ status: 'closed', closedAt: new Date(), suspicious: true }).where(eq(receipts.id, id))
-      await adjustStockForReceipt(tx, id, -1)
+      await adjustStockForReceipt(tx, id, 'sold')
       const { print } = z.object({ print: z.boolean().optional() }).parse(req.body ?? {})
       await log(tx, req, id, 'receipt.close_unpaid', { total: r.total, number: r0.number, ...(print === undefined ? {} : { printed: print }), ...okay }, true)
       return { receipt: await fullReceipt(tx, tenantId, id) }
@@ -1571,7 +1571,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       }
       await tx.update(receipts).set({ status: 'closed', closedAt: new Date() }).where(eq(receipts.id, id))
       // Товары с учётом остатка списываются в момент оплаты.
-      await adjustStockForReceipt(tx, id, -1)
+      await adjustStockForReceipt(tx, id, 'sold')
       await log(tx, req, id, 'receipt.pay', { total: r.total, paid, change, number: r0.number, ...(body.print === undefined ? {} : { printed: body.print }), ...debt, ...okay })
       return { receipt: await fullReceipt(tx, tenantId, id), change }
     })

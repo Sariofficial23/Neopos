@@ -2,21 +2,32 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { api, ApiError, money, type L10n } from '../api'
 import { useI18n } from '../i18n'
 import { useSession } from '../session'
+import { cleanQty, digits, IngredientForm, readQty, showQty, UNITS, type Stock, type StockProduct, type Unit } from '../stockUi'
 import { ErrorNote, Field, Modal, Segmented } from '../ui'
+import { CountForm, StockDocs, WriteoffForm } from './StockDocs'
 
 type SupplyRow = { id: string; number: number; supplier: string; note: string | null; total: number; date: string; userName: string | null; positions: number }
-type SupplyDetail = SupplyRow & { items: { id: string; productId: string; name: L10n; qty: number; cost: number; total: number }[] }
-type StockProduct = { id: string; name: L10n; category: L10n | null; price: number; cost: number; stock: number; trackStock: boolean }
-type Stock = { products: StockProduct[]; value: number }
+type SupplyDetail = SupplyRow & { items: { id: string; productId: string; name: L10n; unit: Unit; qty: number; cost: number; total: number }[] }
 
 const W = {
-  title: { uz: 'Tovar kirimi', ru: 'Приход товаров' },
+  title: { uz: 'Ombor', ru: 'Склад' },
+  supply: { uz: 'Kirim', ru: 'Приход' },
+  tabWriteoffs: { uz: 'Hisobdan chiqarish', ru: 'Списания' },
+  tabCounts: { uz: 'Inventarizatsiya', ru: 'Инвентаризация' },
+  addIngredient: { uz: 'Ingredient qo‘shish', ru: 'Добавить ингредиент' },
+  addWriteoff: { uz: 'Hisobdan chiqarish', ru: 'Списать' },
+  startCount: { uz: 'Inventarizatsiyani boshlash', ru: 'Начать инвентаризацию' },
+  ingredient: { uz: 'Ingredient', ru: 'Ингредиент' },
+  hintStock: { uz: 'Taom sotilganda ingredientlar texkarta bo‘yicha kamayadi. Texkarta «Menyu» bo‘limida to‘ldiriladi.', ru: 'При продаже блюда ингредиенты уменьшаются по техкарте. Техкарта заполняется в разделе «Меню».' },
+  hintWriteoffs: { uz: 'Buzilgan yoki to‘kilgan mahsulotni yozing, aks holda u kamomad bo‘lib chiqadi.', ru: 'Записывайте испорченное и разлитое, иначе оно станет недостачей.' },
+  hintCounts: { uz: 'Sanalgan miqdor dasturdagi bilan solishtiriladi: qancha va necha so‘mlik mahsulot yetishmayapti.', ru: 'Насчитанное сравнивается с программой: видно, чего и на какую сумму не хватает.' },
+  noStock: { uz: 'Hali hech narsa yo‘q. Ingredient yoki kirim qo‘shing.', ru: 'Пока пусто. Добавьте ингредиент или приход.' },
   tabSupplies: { uz: 'Kirimlar', ru: 'Приходы' },
   tabStock: { uz: 'Qoldiqlar', ru: 'Остатки' },
   create: { uz: 'Kirim qo‘shish', ru: 'Добавить приход' },
   hint: {
-    uz: 'Donali tovarlar uchun: kirim qoldiqni oshiradi va tannarxni o‘rtacha hisobda yangilaydi. Sotilganda qoldiq kamayadi.',
-    ru: 'Для штучных товаров: приход увеличивает остаток и обновляет себестоимость как среднюю. При продаже остаток уменьшается.',
+    uz: 'Kirim qoldiqni oshiradi va tannarxni o‘rtacha hisobda yangilaydi. Sotilganda qoldiq kamayadi.',
+    ru: 'Приход увеличивает остаток и обновляет себестоимость как среднюю. При продаже остаток уменьшается.',
   },
   number: { uz: '№', ru: '№' },
   date: { uz: 'Sana', ru: 'Дата' },
@@ -26,38 +37,40 @@ const W = {
   who: { uz: 'Kim kiritdi', ru: 'Кто внёс' },
   empty: { uz: 'Kirimlar hali yo‘q', ru: 'Приходов пока нет' },
   product: { uz: 'Tovar', ru: 'Товар' },
-  qty: { uz: 'Soni, dona', ru: 'Кол-во, шт' },
+  qty: { uz: 'Miqdori', ru: 'Кол-во' },
   cost: { uz: 'Xarid narxi, so‘m', ru: 'Цена закупки, сум' },
   lineTotal: { uz: 'Jami', ru: 'Итого' },
   addRow: { uz: 'Qator qo‘shish', ru: 'Добавить строку' },
   choose: { uz: 'Tovarni tanlang', ru: 'Выберите товар' },
   note: { uz: 'Izoh', ru: 'Примечание' },
   total: { uz: 'Hujjat summasi', ru: 'Сумма накладной' },
-  noProducts: { uz: 'Donali tovarlar yo‘q. Avval menyuga tovar qo‘shing.', ru: 'Штучных товаров нет. Сначала добавьте товар в меню.' },
+  noProducts: { uz: 'Avval ingredient yoki menyuga tovar qo‘shing.', ru: 'Сначала добавьте ингредиент или товар в меню.' },
   stock: { uz: 'Qoldiq', ru: 'Остаток' },
   price: { uz: 'Sotuv narxi', ru: 'Цена продажи' },
   costCol: { uz: 'Tannarx', ru: 'Себестоимость' },
   margin: { uz: 'Ustama', ru: 'Наценка' },
   stockValue: { uz: 'Qoldiq qiymati', ru: 'Стоимость остатка' },
   allValue: { uz: 'Qoldiqlar tannarx bo‘yicha', ru: 'Остатки по себестоимости' },
-  noTrack: { uz: 'kirim bo‘lmagan', ru: 'прихода не было' },
   category: { uz: 'Kategoriya', ru: 'Категория' },
   confirmDelete: {
     uz: 'Kirim o‘chirilsinmi? Qoldiq shu miqdorga kamayadi, tannarx o‘zgarmaydi.',
     ru: 'Удалить приход? Остаток уменьшится на это количество, себестоимость не изменится.',
   },
-  'err.supply_only_pieces': { uz: 'Kirim faqat donali tovarlar uchun', ru: 'Приход ведётся только для штучных товаров' },
 } as const
 
 const TZ = 'Asia/Tashkent'
 const day = (iso: string) => new Date(iso).toLocaleDateString('ru-RU', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' })
-const pcs = (q: number) => (q % 1000 === 0 ? String(q / 1000) : (q / 1000).toFixed(3).replace(/0+$/, '').replace('.', ','))
 
-/** «Приход товаров»: накладные от поставщиков и остатки штучных товаров с себестоимостью. */
+type Tab = 'supplies' | 'stock' | 'writeoffs' | 'stock-counts'
+
+/** «Склад»: приходы, остатки, списания и инвентаризация. */
 export function SuppliesPage() {
   const { t, tErr, lang } = useI18n()
   const { can } = useSession()
-  const [tab, setTab] = useState<'supplies' | 'stock'>('supplies')
+  const [tab, setTab] = useState<Tab>('supplies')
+  /** Растёт после сохранения документа: списки списаний и инвентаризаций перечитываются */
+  const [version, setVersion] = useState(0)
+  const [ingredient, setIngredient] = useState<StockProduct | 'new' | null>(null)
   const [rows, setRows] = useState<SupplyRow[] | null>(null)
   const [stock, setStock] = useState<Stock | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -67,11 +80,9 @@ export function SuppliesPage() {
 
   const errText = useCallback(
     (err: unknown) => {
-      const code = err instanceof ApiError ? err.code : 'internal'
-      const key = `err.${code}` as keyof typeof W
-      return key in W ? W[key][lang] : tErr(code)
+      return tErr(err instanceof ApiError ? err.code : 'internal')
     },
-    [tErr, lang],
+    [tErr],
   )
 
   const load = useCallback(async () => {
@@ -108,19 +119,34 @@ export function SuppliesPage() {
     }
   }
 
-  const tracked = useMemo(() => (stock?.products ?? []).filter((p) => p.trackStock), [stock])
+  /** Ингредиенты сверху, ниже товары из меню */
+  const tracked = useMemo(
+    () =>
+      (stock?.products ?? [])
+        .filter((p) => p.trackStock)
+        .sort((a, b) => Number(b.type === 'ingredient') - Number(a.type === 'ingredient') || a.name[lang].localeCompare(b.name[lang])),
+    [stock, lang],
+  )
+  const saved = async () => {
+    setCreating(false)
+    setIngredient(null)
+    setVersion((v) => v + 1)
+    await load()
+  }
+  const add = { supplies: W.create, stock: W.addIngredient, writeoffs: W.addWriteoff, 'stock-counts': W.startCount }[tab]
+  const hint = { supplies: W.hint, stock: W.hintStock, writeoffs: W.hintWriteoffs, 'stock-counts': W.hintCounts }[tab]
 
   return (
     <div className="mx-auto max-w-5xl">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{W.title[lang]}</h1>
         {canEdit && (
-          <button className="btn btn-primary" onClick={() => setCreating(true)}>
-            + {W.create[lang]}
+          <button className="btn btn-primary" onClick={() => (tab === 'stock' ? setIngredient('new') : setCreating(true))}>
+            + {add[lang]}
           </button>
         )}
       </div>
-      <p className="mb-4 text-sm text-slate-500">{W.hint[lang]}</p>
+      <p className="mb-4 text-sm text-slate-500">{hint[lang]}</p>
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Segmented
@@ -129,6 +155,8 @@ export function SuppliesPage() {
           options={[
             { value: 'supplies', label: W.tabSupplies[lang] },
             { value: 'stock', label: W.tabStock[lang] },
+            { value: 'writeoffs', label: W.tabWriteoffs[lang] },
+            { value: 'stock-counts', label: W.tabCounts[lang] },
           ]}
         />
         {stock && (
@@ -195,18 +223,24 @@ export function SuppliesPage() {
               {tracked.length === 0 && (
                 <tr>
                   <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                    {W.empty[lang]}
+                    {W.noStock[lang]}
                   </td>
                 </tr>
               )}
               {tracked.map((p) => (
-                <tr key={p.id}>
+                <tr
+                  key={p.id}
+                  className={canEdit && p.type === 'ingredient' ? 'cursor-pointer hover:bg-slate-50' : ''}
+                  onClick={() => canEdit && p.type === 'ingredient' && setIngredient(p)}
+                >
                   <td className="px-4 py-3 font-medium">{p.name[lang]}</td>
-                  <td className="px-4 py-3 text-slate-600">{p.category?.[lang] ?? '—'}</td>
-                  <td className={`px-4 py-3 text-right font-medium tabular-nums ${p.stock <= 0 ? 'text-red-600' : ''}`}>{pcs(p.stock)}</td>
+                  <td className="px-4 py-3 text-slate-600">{p.type === 'ingredient' ? W.ingredient[lang] : (p.category?.[lang] ?? '—')}</td>
+                  <td className={`whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums ${p.stock <= 0 ? 'text-red-600' : ''}`}>
+                    {showQty(p.stock)} {UNITS[p.unit].big[lang]}
+                  </td>
                   <td className="px-4 py-3 text-right tabular-nums">{money(p.cost)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{money(p.price)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums text-slate-600">{p.cost > 0 ? `${Math.round(((p.price - p.cost) / p.cost) * 100)}%` : '—'}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{p.type === 'ingredient' ? '—' : money(p.price)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums text-slate-600">{p.cost > 0 && p.type !== 'ingredient' ? `${Math.round(((p.price - p.cost) / p.cost) * 100)}%` : '—'}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{money(Math.max(0, Math.round((p.stock * p.cost) / 1000)))}</td>
                 </tr>
               ))}
@@ -215,20 +249,15 @@ export function SuppliesPage() {
         </div>
       )}
 
-      {creating && stock && (
-        <SupplyForm
-          products={stock.products}
-          errText={errText}
-          onClose={() => setCreating(false)}
-          onSaved={async () => {
-            setCreating(false)
-            await load()
-          }}
-        />
-      )}
+      {(tab === 'writeoffs' || tab === 'stock-counts') && <StockDocs key={tab} kind={tab} version={version} />}
+
+      {creating && stock && tab === 'supplies' && <SupplyForm products={stock.products} errText={errText} onClose={() => setCreating(false)} onSaved={saved} />}
+      {creating && stock && tab === 'writeoffs' && <WriteoffForm products={tracked} onClose={() => setCreating(false)} onSaved={saved} />}
+      {creating && stock && tab === 'stock-counts' && <CountForm products={tracked} onClose={() => setCreating(false)} onSaved={saved} />}
+      {ingredient && <IngredientForm item={ingredient === 'new' ? undefined : ingredient} onClose={() => setIngredient(null)} onSaved={saved} />}
 
       {detail && (
-        <Modal title={`${W.title[lang]} №${detail.number} · ${day(detail.date)}`} onClose={() => setDetail(null)} wide>
+        <Modal title={`${W.supply[lang]} №${detail.number} · ${day(detail.date)}`} onClose={() => setDetail(null)} wide>
           <div className="space-y-4">
             <div className="text-sm text-slate-600">
               {W.supplier[lang]}: <b className="text-slate-900">{detail.supplier || '—'}</b>
@@ -239,7 +268,7 @@ export function SuppliesPage() {
                 <div key={i.id} className="flex items-center justify-between gap-3 px-3 py-2">
                   <span className="min-w-0 flex-1 truncate font-medium">{i.name[lang]}</span>
                   <span className="tabular-nums text-slate-600">
-                    {pcs(i.qty)} × {money(i.cost)}
+                    {showQty(i.qty)} {UNITS[i.unit].big[lang]} × {money(i.cost)}
                   </span>
                   <b className="w-28 text-right tabular-nums">{money(i.total)}</b>
                 </div>
@@ -290,10 +319,9 @@ function SupplyForm({
 
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
   const set = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
-  const digits = (v: string, max = 9) => v.replace(/[^0-9]/g, '').slice(0, max)
-  const lineTotal = (l: Line) => (Number(l.qty) || 0) * (Number(l.cost) || 0)
+  const lineTotal = (l: Line) => Math.round(((readQty(l.qty) ?? 0) * (Number(l.cost) || 0)) / 1000)
   const total = lines.reduce((a, l) => a + lineTotal(l), 0)
-  const ready = lines.filter((l) => l.productId && Number(l.qty) > 0 && l.cost !== '')
+  const ready = lines.filter((l) => l.productId && (readQty(l.qty) ?? 0) > 0 && l.cost !== '')
   const valid = ready.length > 0 && ready.length === lines.filter((l) => l.productId || l.qty || l.cost).length
 
   async function submit(e: FormEvent) {
@@ -304,7 +332,7 @@ function SupplyForm({
     try {
       await api('/supplies', {
         method: 'POST',
-        body: { supplier, note: note || null, items: ready.map((l) => ({ productId: l.productId, qty: Number(l.qty) * 1000, cost: Number(l.cost) })) },
+        body: { supplier, note: note || null, items: ready.map((l) => ({ productId: l.productId, qty: readQty(l.qty), cost: Number(l.cost) })) },
       })
       await onSaved()
     } catch (err) {
@@ -353,11 +381,11 @@ function SupplyForm({
                   {products.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name[lang]}
-                      {p.trackStock ? ` · ${pcs(p.stock)}` : ''}
+                      {p.trackStock ? ` · ${showQty(p.stock)}` : ''} {UNITS[p.unit].big[lang]}
                     </option>
                   ))}
                 </select>
-                <input className="input" inputMode="numeric" placeholder={W.qty[lang]} aria-label={W.qty[lang]} value={l.qty} onChange={(e) => set(l.key, { qty: digits(e.target.value, 6) })} />
+                <input className="input" inputMode="decimal" placeholder={W.qty[lang]} aria-label={W.qty[lang]} value={l.qty} onChange={(e) => set(l.key, { qty: cleanQty(e.target.value) })} />
                 <input className="input" inputMode="numeric" placeholder={W.cost[lang]} aria-label={W.cost[lang]} value={l.cost} onChange={(e) => set(l.key, { cost: digits(e.target.value) })} />
                 <div className="text-right font-medium tabular-nums">{money(lineTotal(l))}</div>
                 <button

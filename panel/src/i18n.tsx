@@ -42,7 +42,9 @@ const dict = {
   navReceiptTemplate: { uz: 'Chek shabloni', ru: 'Шаблон чека' },
   navSettings: { uz: 'Sozlamalar', ru: 'Настройки' },
   navTerminals: { uz: 'Terminallar', ru: 'Терминалы' },
-  navSupplies: { uz: 'Tovar kirimi', ru: 'Приход товаров' },
+  navSupplies: { uz: 'Ombor', ru: 'Склад' },
+  recipe: { uz: 'Texkarta', ru: 'Техкарта' },
+  costByRecipe: { uz: 'Texkarta bo‘yicha hisoblanadi', ru: 'Считается по техкарте' },
   setTerminal: { uz: 'Terminal', ru: 'Терминал' },
   setGeneral: { uz: 'Umumiy', ru: 'Общие' },
   dayStart: { uz: 'Ish kuni boshlanish vaqti', ru: 'Время начала рабочего дня' },
@@ -573,6 +575,11 @@ const dict = {
   editHall: { uz: 'Zalni tahrirlash', ru: 'Изменить зал' },
 
   // Ошибки сервера
+  'err.in_recipe': { uz: 'Bu mahsulot taom texkartasida bor. Avval uni texkartadan oling.', ru: 'Продукт есть в техкарте блюда. Сначала уберите его оттуда.' },
+  'err.unit_in_use': { uz: 'O‘lchov birligini o‘zgartirib bo‘lmaydi: qoldiq bor yoki texkartada ishlatilgan', ru: 'Единицу изменить нельзя: есть остаток или продукт стоит в техкарте' },
+  'err.dish_has_recipe': { uz: 'Bu taomning texkartasi bor: ingredientlarini kirim qiling', ru: 'У блюда есть техкарта: приходуйте его ингредиенты' },
+  'err.dish_has_stock': { uz: 'Bu tovarning omborda qoldig‘i bor. Avval inventarizatsiyada 0 yozing.', ru: 'У товара есть остаток на складе. Сначала запишите 0 в инвентаризации.' },
+  'err.bad_product': { uz: 'Mahsulot o‘chirilgan yoki texkartasi bor. Oynani qayta oching.', ru: 'Продукт удалён или у него есть техкарта. Откройте окно заново.' },
   'err.barcode_taken': { uz: 'Bu shtrix-kod boshqa mahsulotda bor', ru: 'Этот штрих-код уже у другого товара' },
   'err.category_in_use': { uz: 'Kategoriyada mahsulotlar bor', ru: 'В категории есть товары' },
   'err.department_in_use': { uz: 'Bo‘limga mahsulotlar biriktirilgan', ru: 'К отделу привязаны товары' },

@@ -131,6 +131,8 @@ export type Product = {
   sort: number
   image?: string | null
   deletedAt?: string | null
+  /** Есть техкарта: себестоимость считается по ней */
+  hasRecipe?: boolean
 }
 
 export type Table = { id: string; hallId: string; name: string; seats: number; serviceBp: number | null; x: number; y: number; w: number; h: number; shape: 'rect' | 'round' }

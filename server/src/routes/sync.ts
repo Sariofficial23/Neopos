@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { HttpError, pinKey, setPinKey } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
-import { adjustStockForReceipt } from './supplies.js'
+import { adjustStockForReceipt, forgetReceiptStock } from '../stock.js'
 
 /**
  * Обмен данными между главным терминалом заведения (локальный сервер) и облаком.
@@ -27,6 +27,7 @@ const CONFIG: [string, AnyTable][] = [
   ['departments', s.departments],
   ['categories', s.categories],
   ['products', s.products],
+  ['recipeItems', s.recipeItems],
   ['halls', s.halls],
   ['tables', s.tables],
   ['saleTypes', s.saleTypes],
@@ -263,7 +264,7 @@ export function syncRoutes(app: FastifyInstance, db: DB) {
       const prev = new Map(before.map((r) => [r.id, r.status]))
 
       // Остаток считает облако. Сначала возвращаем товар по чекам, которые были закрыты…
-      for (const id of receiptIds) if (prev.get(id) === 'closed') await adjustStockForReceipt(tx, id, 1, true)
+      for (const [id, status] of prev) await forgetReceiptStock(tx, id, status === 'closed')
 
       // Клиенты — раньше чеков: чек на них ссылается.
       await putCustomers(tx, body.customers)
@@ -285,7 +286,11 @@ export function syncRoutes(app: FastifyInstance, db: DB) {
       }
 
       // …затем списываем по тем, что закрыты сейчас. Повторная отправка того же чека остаток не меняет.
-      for (const r of body.receipts) if (r.status === 'closed') await adjustStockForReceipt(tx, String(r.id), -1, true)
+      for (const r of body.receipts) {
+        if (r.status !== 'closed' && r.status !== 'refunded') continue
+        await adjustStockForReceipt(tx, String(r.id), 'sold', true)
+        if (r.status === 'refunded') await adjustStockForReceipt(tx, String(r.id), 'refunded', true)
+      }
 
       return { ok: true, receipts: receiptIds.length, serverTime: new Date().toISOString() }
     })
