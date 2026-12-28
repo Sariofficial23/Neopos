@@ -22,6 +22,7 @@ import { syncRoutes } from './routes/sync.js'
 import { terminalRoutes } from './routes/terminals.js'
 import { subscriptionRoutes } from './routes/subscription.js'
 import { telegramRoutes } from './routes/telegram.js'
+import { telegramOffline } from './offline/telegram.js'
 import { paymentMethodRoutes } from './routes/payment-methods.js'
 import { financeRoutes } from './routes/finance.js'
 import { hallRoutes, menuRoutes } from './routes/menu.js'
@@ -84,8 +85,10 @@ export async function buildApp(db: DB, opts: AppOptions = {}) {
   customerRoutes(app, db)
   terminalRoutes(app, db)
   paymentMethodRoutes(app, db)
-  if (offline) offlineRoutes(app, db, opts.supportKey ?? SUPPORT_KEY)
-  else {
+  if (offline) {
+    offlineRoutes(app, db, opts.supportKey ?? SUPPORT_KEY)
+    telegramOffline(app, db)
+  } else {
     // Функции, которым нужен интернет. В офлайн-версии этих адресов просто нет.
     adminRoutes(app, db)
     syncRoutes(app, db)
@@ -116,7 +119,7 @@ const CSP = [
  * из компьютеров, мог бы добраться до сервера через подставное имя (DNS rebinding).
  * Первая настройка, восстановление пароля и панель владельца — только на самом главном компьютере: по сети работает касса.
  */
-const MAIN_ONLY = /^\/(panel(\/|$)|api\/(auth\/login|print|offline\/(setup|recovery))(\/|$))/i
+const MAIN_ONLY = /^\/(panel(\/|$)|api\/(auth\/login|print|offline\/(setup|recovery|telegram))(\/|$))/i
 
 function onlyThisVenue(app: FastifyInstance) {
   app.addHook('onRequest', async (req, reply) => {

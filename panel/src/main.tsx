@@ -10,6 +10,7 @@ import { CustomersPage } from './pages/Customers'
 import { HallsPage } from './pages/Halls'
 import { Login } from './pages/Login'
 import { OFFLINE } from './offline'
+import { InternetPage } from './pages/Internet'
 import { MenuPage } from './pages/Menu'
 import { SettingsPage } from './pages/Settings'
 import { SubscriptionPage } from './pages/Subscription'
@@ -56,6 +57,7 @@ function App() {
         <Route path="terminals" element={<TerminalsPage />} />
         <Route path="receipt-template" element={<ReceiptTemplatePage />} />
         <Route path="settings" element={<SettingsPage />} />
+        {OFFLINE && me.user.role.isOwner && <Route path="internet" element={<InternetPage />} />}
         {!OFFLINE && <Route path="subscription" element={<SubscriptionPage />} />}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

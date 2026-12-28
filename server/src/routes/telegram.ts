@@ -3,7 +3,7 @@ import { lookup } from 'node:dns/promises'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { connect } from 'node:net'
-import { and, asc, eq, gte, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { HttpError, makeAuthGuards } from '../auth.js'
@@ -29,7 +29,7 @@ const API_URL = () => process.env.TELEGRAM_API_URL?.trim() || 'https://api.teleg
 /** Секрет вебхука выводится из токена: Telegram присылает его в заголовке, чужие запросы отбрасываются. */
 const secretOf = (token: string) => createHmac('sha256', token).update('neopos-telegram-webhook').digest('hex')
 
-type Lang = 'uz' | 'ru'
+export type Lang = 'uz' | 'ru'
 const TEXT = {
   uz: {
     hello: 'Assalomu alaykum! Bu — NeoPos.\n\nQuyidagi tugmani bosing va veb-paneldagi login va parolingiz bilan kiring: savdo, cheklar, xarajatlar va smenalar hisobotlari shu yerda.\n\nIlova ichida «Telegram xabarnomalari»ni yoqsangiz, bot har kuni xulosa, smena yopilishi va shubhali amallar haqida o‘zi yozadi.',
@@ -41,6 +41,9 @@ const TEXT = {
     linked: (v: string) => `✅ «${v}» uchun xabarnomalar yoqildi.\n\nBot endi o‘zi yozadi: kechagi kun xulosasi, smena yopilishi va shubhali amallar. Bugungi xulosa — /report buyrug‘i.`,
     day: (d: string) => `📊 ${d} kuni xulosasi`,
     shiftClosed: (n: number) => `🔒 Smena №${n} yopildi`,
+    sale: (s: string) => `💰 Savdo: ${s} so‘m`,
+    manySales: (n: number, s: string) => `💰 Aloqa bo‘lmaganda savdolar: ${n} ta chek, ${s} so‘m`,
+    today: 'Bugun jami',
     revenue: 'Tushum',
     receipts: 'cheklar',
     expected: 'Dastur bo‘yicha naqd',
@@ -82,6 +85,9 @@ const TEXT = {
     linked: (v: string) => `✅ Уведомления для «${v}» включены.\n\nТеперь бот сам пришлёт: сводку за вчерашний день, закрытие смены и подозрительные действия. Сводка за сегодня — команда /report.`,
     day: (d: string) => `📊 Сводка за ${d}`,
     shiftClosed: (n: number) => `🔒 Смена №${n} закрыта`,
+    sale: (s: string) => `💰 Продажа: ${s} сум`,
+    manySales: (n: number, s: string) => `💰 Продажи, пока не было связи: ${n} чеков, ${s} сум`,
+    today: 'Всего за сегодня',
     revenue: 'Выручка',
     receipts: 'чеков',
     expected: 'Наличные по программе',
@@ -119,9 +125,15 @@ const TEXT = {
  * Запрос к Telegram. Идёт строго по IPv4: у api.telegram.org есть IPv6-адрес,
  * а на хостинге (Render) исходящего IPv6 нет — обычный fetch зависает до таймаута.
  */
-function call<T = unknown>(method: string, body: unknown): Promise<{ ok: boolean; error_code?: number; description?: string; result?: T }> {
+export function telegramCall<T = unknown>(
+  api: string,
+  token: string,
+  method: string,
+  body: unknown,
+  o: { timeout?: number; signal?: AbortSignal } = {},
+): Promise<{ ok: boolean; error_code?: number; description?: string; result?: T }> {
   const data = JSON.stringify(body)
-  const url = new URL(`${API_URL()}/bot${TOKEN()}/${method}`)
+  const url = new URL(`${api}/bot${token}/${method}`)
   const request = url.protocol === 'http:' ? httpRequest : httpsRequest
   return new Promise((resolve, reject) => {
     const req = request(
@@ -131,13 +143,15 @@ function call<T = unknown>(method: string, body: unknown): Promise<{ ok: boolean
         path: url.pathname,
         method: 'POST',
         family: 4,
-        timeout: 10_000,
+        timeout: o.timeout ?? 10_000,
+        signal: o.signal,
         headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) },
       },
       (res) => {
         let text = ''
         res.setEncoding('utf8')
         res.on('data', (chunk) => (text += chunk))
+        res.on('error', reject)
         res.on('end', () => {
           try {
             resolve(JSON.parse(text))
@@ -152,6 +166,8 @@ function call<T = unknown>(method: string, body: unknown): Promise<{ ok: boolean
     req.end(data)
   })
 }
+
+const call = <T = unknown>(method: string, body: unknown) => telegramCall<T>(API_URL(), TOKEN(), method, body)
 
 /** Проверка сети с сервера: DNS, соединение с адресами Telegram и с посторонним сайтом. */
 async function probe() {
@@ -175,16 +191,16 @@ type Update = { message?: { chat: { id: number; type: string }; text?: string; f
 /** Что получилось при подключении бота — для страницы диагностики. Токена и секрета здесь нет. */
 const state: { setup: string; lastSend: string | null; notifier: string } = { setup: 'not_started', lastSend: null, notifier: 'off' }
 
-const { telegramLinks, auditLog, tenants, users, receipts, tables, shifts } = schema
+const { telegramLinks, auditLog, tenants, users, receipts, tables, shifts, payments, paymentMethods } = schema
 const NOTIFY = ['digest', 'shift', 'suspicious'] as const
 type Notify = Record<(typeof NOTIFY)[number], boolean>
 const notifyOf = (v: Record<string, boolean> | null | undefined): Notify => ({ digest: v?.digest !== false, shift: v?.shift !== false, suspicious: v?.suspicious !== false })
 
-const money = (n: number) => Math.round(n).toLocaleString('ru-RU').replace(/[  ]/g, ' ')
+export const money = (n: number) => Math.round(n).toLocaleString('ru-RU').replace(/[  ]/g, ' ')
 const TASHKENT = 5 * 3600_000
 /** Дата рабочего дня заведения (ГГГГ-ММ-ДД) со сдвигом на days дней: день начинается в час h по Ташкенту. */
-const businessDay = (h: number, days = 0) => new Date(Date.now() + TASHKENT - h * 3600_000 + days * 86_400_000).toISOString().slice(0, 10)
-const niceDay = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`
+export const businessDay = (h: number, days = 0) => new Date(Date.now() + TASHKENT - h * 3600_000 + days * 86_400_000).toISOString().slice(0, 10)
+export const niceDay = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`
 
 /**
  * Проверка данных, которые Telegram передаёт мини-приложению: подпись считается от токена бота,
@@ -387,28 +403,112 @@ type Link = typeof telegramLinks.$inferSelect
 /** Сообщение не ушло из-за связи с Telegram: запись остаётся неотмеченной, попробуем позже. */
 class SendError extends Error {}
 
+type Log = { info: (m: string) => void; warn: (m: string) => void }
+type NotifierOptions = {
+  call: (method: string, body: unknown) => ReturnType<typeof telegramCall>
+  log: Log
+  /** Сообщать о каждой продаже (офлайн-версия с ботом самого заведения) */
+  sales?: boolean
+  /** О том, что было раньше, не сообщать */
+  since?: () => Date
+  /** Насколько старые записи ещё имеет смысл присылать */
+  lookbackMs?: number
+  /** Отчёт с кнопкой окна отчётов (офлайн-версия). Без него отчёт уходит простым текстом */
+  sendReport?: (link: Link, text: string, what: ReportWindow) => ReturnType<typeof telegramCall>
+  /** Во сколько присылать отчёт за день, «ЧЧ:ММ» по Ташкенту. Без него — утром за вчера */
+  digestAt?: () => string
+}
+/** Что открыть в окне отчётов: сегодня, вчера, месяц или одну смену */
+export type ReportWindow = { show?: 'd' | 'y' | 'm'; shift?: number }
+
 /**
- * Раз в полминуты сервер смотрит журнал действий и рассылает то, о чём ещё не сообщал.
+ * Последний наступивший срок ежедневного отчёта и день, за который он.
+ * Срок в первой половине рабочего дня — отчёт за прошедший день, во второй — за текущий.
+ * Если компьютер в это время был выключен, отчёт уйдёт при включении.
+ */
+export function digestDue(at: string, dayStartHour: number, now = Date.now()) {
+  const [hh, mm] = at.split(':').map(Number)
+  const local = now + TASHKENT
+  let due = Math.floor(local / 86_400_000) * 86_400_000 + (hh * 60 + mm) * 60_000
+  if (due > local) due -= 86_400_000
+  const sinceStart = (hh * 60 + mm - dayStartHour * 60 + 1440) % 1440
+  const day = new Date(due - dayStartHour * 3600_000 - (sinceStart < 720 ? 86_400_000 : 0)).toISOString().slice(0, 10)
+  return { at: new Date(due - TASHKENT), day }
+}
+
+/**
+ * Один проход по журналу действий: рассылает то, о чём ещё не сообщали.
  * Отметка «сообщено» хранится в самой записи журнала, поэтому повторов нет ни после перезапуска,
  * ни когда главный терминал заведения присылает продажи с опозданием.
  */
-export function startTelegramNotifier(db: DB, log: { info: (m: string) => void; warn: (m: string) => void }) {
-  if (!TOKEN() || process.env.NEOPOS_LOCAL === '1') return
-  const every = Math.max(1000, Number(process.env.TELEGRAM_POLL_MS) || 30_000)
-  let busy = false
-  state.notifier = 'on'
-
+export function createNotifier(db: DB, { call, log, sales = false, since, lookbackMs = 86_400_000, sendReport, digestAt }: NotifierOptions) {
   /** Отправка одному получателю. Если он остановил бота — отвязываем чат, чтобы не слать впустую. */
-  async function send(link: Link, text: string) {
-    const res = await call('sendMessage', { chat_id: link.chatId, text: text.slice(0, 4000) }).catch((err) => {
+  async function send(link: Link, text: string, what?: ReportWindow) {
+    const res = await (what && sendReport ? sendReport(link, text, what) : call('sendMessage', { chat_id: link.chatId, text: text.slice(0, 4000) })).catch((err) => {
       throw new SendError(err instanceof Error ? err.message : 'unreachable')
     })
     if (!res.ok && res.error_code === 403) await db.delete(telegramLinks).where(eq(telegramLinks.id, link.id))
+    // Этому получателю написать нельзя вовсе (чат удалён): остальные из-за него ждать не должны.
+    else if (!res.ok && res.error_code === 400) log.warn(`telegram: сообщение не принято — ${res.description ?? 'ошибка'}`)
     else if (!res.ok) throw new SendError(res.description ?? 'send_failed')
     state.lastSend = new Date().toISOString()
   }
 
-  async function tick() {
+  const oldest = () => new Date(Math.max(Date.now() - lookbackMs, since?.().getTime() || 0))
+
+  /** Продажи: каждая отдельным сообщением, а накопившиеся без связи — одним. */
+  async function sendSales(tenant: { id: string; name: string; settings: unknown }, mine: Link[]) {
+    const rows = await db
+      .select({ id: auditLog.id, at: auditLog.createdAt, receiptId: receipts.id, total: receipts.total, number: receipts.number, tableName: tables.name, waiter: users.name })
+      .from(auditLog)
+      .innerJoin(receipts, eq(receipts.id, auditLog.receiptId))
+      .leftJoin(tables, eq(tables.id, receipts.tableId))
+      .leftJoin(users, eq(users.id, receipts.waiterId))
+      .where(and(eq(auditLog.tenantId, tenant.id), eq(auditLog.action, 'receipt.pay'), isNull(auditLog.notifiedAt), gte(auditLog.createdAt, oldest())))
+      .orderBy(asc(auditLog.createdAt))
+      .limit(5000)
+    if (!rows.length) return
+    const day = new Date(`${businessDay(dayStartOf(tenant.settings))}T00:00:00Z`).getTime() - TASHKENT + dayStartOf(tenant.settings) * 3600_000
+    const [now] = await db
+      .select({ sum: sql<number>`coalesce(sum(${receipts.total}), 0)::float8`, count: sql<number>`count(*)::int` })
+      .from(receipts)
+      .where(and(eq(receipts.tenantId, tenant.id), eq(receipts.status, 'closed'), gte(receipts.closedAt, new Date(day))))
+    const done = (ids: string[]) => db.update(auditLog).set({ notifiedAt: new Date() }).where(inArray(auditLog.id, ids))
+    const to = (at: Date) => mine.filter((l) => l.createdAt <= at && l.notify?.sales !== false)
+    const total = (L: (typeof TEXT)[Lang]) => `${L.today}: ${money(now.sum)} ${L.sum} (${L.receipts}: ${now.count})`
+
+    if (rows.length > 5) {
+      for (const l of mine) {
+        const own = rows.filter((r) => to(r.at).includes(l))
+        const L = TEXT[l.lang === 'ru' ? 'ru' : 'uz']
+        if (own.length) await send(l, `${L.manySales(own.length, money(own.reduce((s, r) => s + r.total, 0)))}\n${tenant.name}\n\n${total(L)}`)
+      }
+      for (let i = 0; i < rows.length; i += 500) await done(rows.slice(i, i + 500).map((r) => r.id))
+      return
+    }
+    for (const r of rows) {
+      const people = to(r.at)
+      if (people.length) {
+        const paid = await db
+          .select({ name: paymentMethods.name, amount: payments.amount })
+          .from(payments)
+          .innerJoin(paymentMethods, eq(paymentMethods.id, payments.methodId))
+          .where(eq(payments.receiptId, r.receiptId))
+        for (const l of people) {
+          const lang: Lang = l.lang === 'ru' ? 'ru' : 'uz'
+          const L = TEXT[lang]
+          const lines = [L.sale(money(r.total)), `${L.receipt} №${r.number}${r.tableName ? ` · ${L.table} ${r.tableName}` : ''}`]
+          if (paid.length === 1) lines.push(paid[0].name[lang])
+          else for (const p of paid) lines.push(`${p.name[lang]}: ${money(p.amount)}`)
+          if (r.waiter) lines.push(`${L.employee}: ${r.waiter}`)
+          await send(l, [...lines, '', total(L)].join('\n'))
+        }
+      }
+      await done([r.id])
+    }
+  }
+
+  return async function tick() {
     const links = await db.select().from(telegramLinks).where(isNotNull(telegramLinks.chatId))
     const byTenant = new Map<string, Link[]>()
     for (const l of links) byTenant.set(l.tenantId, [...(byTenant.get(l.tenantId) ?? []), l])
@@ -417,6 +517,7 @@ export function startTelegramNotifier(db: DB, log: { info: (m: string) => void; 
       const [tenant] = await db.select({ name: tenants.name, settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId))
       if (!tenant) continue
       const langOf = (l: Link): Lang => (l.lang === 'ru' ? 'ru' : 'uz')
+      if (sales) await sendSales({ id: tenantId, ...tenant }, mine)
 
       // ── Закрытие смены и подозрительные действия ──
       const rows = await db
@@ -429,7 +530,7 @@ export function startTelegramNotifier(db: DB, log: { info: (m: string) => void; 
           and(
             eq(auditLog.tenantId, tenantId),
             isNull(auditLog.notifiedAt),
-            gte(auditLog.createdAt, new Date(Date.now() - 86_400_000)),
+            gte(auditLog.createdAt, oldest()),
             or(eq(auditLog.suspicious, true), eq(auditLog.action, 'shift.close')),
           ),
         )
@@ -446,22 +547,35 @@ export function startTelegramNotifier(db: DB, log: { info: (m: string) => void; 
         const quiet = !isShift && ++alerts > 15
         // Ошибка в одной записи не должна останавливать остальные: её пропускаем, сбой связи — повторяем позже.
         if (to.length && !quiet) try {
-          let sales = { revenue: 0, count: 0 }
+          let sold = { revenue: 0, count: 0 }
           if (isShift) {
             const [s] = await db
               .select({ revenue: sql<number>`coalesce(sum(${receipts.total}), 0)::float8`, count: sql<number>`count(*)::int` })
               .from(receipts)
               .innerJoin(shifts, eq(shifts.id, receipts.shiftId))
               .where(and(eq(receipts.tenantId, tenantId), eq(shifts.number, n(d.number)), eq(receipts.status, 'closed')))
-            if (s) sales = s
+            if (s) sold = s
           }
+          // Отчёт по смене: чем платили гости.
+          const paid = isShift && sales
+            ? await db
+                .select({ name: paymentMethods.name, amount: sql<number>`sum(${payments.amount})::float8` })
+                .from(payments)
+                .innerJoin(paymentMethods, eq(paymentMethods.id, payments.methodId))
+                .innerJoin(receipts, eq(receipts.id, payments.receiptId))
+                .innerJoin(shifts, eq(shifts.id, receipts.shiftId))
+                .where(and(eq(receipts.tenantId, tenantId), eq(shifts.number, n(d.number)), eq(receipts.status, 'closed')))
+                .groupBy(paymentMethods.id, paymentMethods.name, paymentMethods.sort)
+                .orderBy(asc(paymentMethods.sort))
+            : []
           for (const l of to) {
             const L = TEXT[langOf(l)]
             const lines: string[] = []
             if (isShift) {
               const diff = n(d.countedCash) - n(d.expectedCash)
               lines.push(L.shiftClosed(n(d.number)), tenant.name, '')
-              lines.push(`${L.revenue}: ${money(sales.revenue)} ${L.sum} (${L.receipts}: ${sales.count})`)
+              lines.push(`${L.revenue}: ${money(sold.revenue)} ${L.sum} (${L.receipts}: ${sold.count})`)
+              for (const p of paid) lines.push(`   ${p.name[langOf(l)]}: ${money(p.amount)}`)
               lines.push(`${L.expected}: ${money(n(d.expectedCash))} ${L.sum}`, `${L.counted}: ${money(n(d.countedCash))} ${L.sum}`)
               lines.push(diff === 0 ? L.noDiff : `⚠️ ${L.diff}: ${diff > 0 ? '+' : '−'}${money(Math.abs(diff))} ${L.sum}`)
             } else {
@@ -475,7 +589,7 @@ export function startTelegramNotifier(db: DB, log: { info: (m: string) => void; 
               if (amount) lines.push(`${L.amount}: ${money(amount)} ${L.sum}`)
             }
             if (userName) lines.push(`${L.employee}: ${userName}`)
-            await send(l, lines.join('\n'))
+            await send(l, lines.join('\n'), isShift ? { shift: n(d.number) } : undefined)
           }
         } catch (err) {
           if (err instanceof SendError) throw err
@@ -485,23 +599,34 @@ export function startTelegramNotifier(db: DB, log: { info: (m: string) => void; 
       }
       if (alerts > 15) for (const l of mine.filter((x) => notifyOf(x.notify).suspicious)) await send(l, `${TEXT[langOf(l)].more(alerts - 15)}\n${tenant.name}`)
 
-      // ── Сводка за вчерашний рабочий день: утром, один раз ──
+      // ── Отчёт за рабочий день: один раз. В облаке — утром за вчера, в офлайн-версии — в заданное время ──
       const h = dayStartOf(tenant.settings)
-      const target = businessDay(h, -1)
+      const due = digestAt && digestDue(digestAt(), h)
+      const target = due ? due.day : businessDay(h, -1)
       const hourNow = new Date(Date.now() + TASHKENT).getUTCHours()
-      if (reportApi.digest && hourNow >= Math.max(h, 9)) {
+      if (reportApi.digest && (due ? due.at >= oldest() : hourNow >= Math.max(h, 9))) {
         for (const l of mine) {
+          // Срок наступил раньше, чем подключили получателя, — первый отчёт придёт в следующий раз.
+          if (due && (l.createdAt > due.at || (l.digestSentOn ?? '') > target)) continue
           if (l.digestSentOn === target || !notifyOf(l.notify).digest) continue
           const lang = langOf(l)
           const d = await reportApi.digest(tenantId, target, target, lang)
           // День без продаж — не беспокоим.
-          if (d.receipts > 0) await send(l, `${TEXT[lang].day(niceDay(target))}\n${tenant.name}\n\n${d.text}`)
+          if (d.receipts > 0) await send(l, `${TEXT[lang].day(niceDay(target))}\n${tenant.name}\n\n${d.text}`, target === businessDay(h) ? { show: 'd' } : target === businessDay(h, -1) ? { show: 'y' } : undefined)
           await db.update(telegramLinks).set({ digestSentOn: target }).where(eq(telegramLinks.id, l.id))
         }
       }
     }
   }
+}
 
+/** Облачная рассылка: раз в полминуты. */
+export function startTelegramNotifier(db: DB, log: Log) {
+  if (!TOKEN() || process.env.NEOPOS_LOCAL === '1') return
+  const every = Math.max(1000, Number(process.env.TELEGRAM_POLL_MS) || 30_000)
+  const tick = createNotifier(db, { call, log })
+  let busy = false
+  state.notifier = 'on'
   setInterval(() => {
     if (busy) return
     busy = true

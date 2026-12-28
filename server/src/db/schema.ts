@@ -635,6 +635,8 @@ export const telegramLinks = pgTable(
     userId: uuid('user_id').references(() => users.id),
     /** Заполняется, когда получатель отправил код боту */
     chatId: text('chat_id'),
+    /** Имя в Telegram: по нему владелец узнаёт получателя в списке */
+    name: text('name'),
     /** Одноразовый код привязки */
     code: text('code'),
     lang: text('lang').notNull().default('uz'),

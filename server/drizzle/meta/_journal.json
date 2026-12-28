@@ -183,6 +183,13 @@
       "when": 1798457903411,
       "tag": "0025_waiter_phones",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798459684914,
+      "tag": "0026_telegram_link_name",
+      "breakpoints": true
     }
   ]
 }

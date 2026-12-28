@@ -36,6 +36,7 @@ const NAV: NavItem[] = [
   { to: '/terminals', label: 'navTerminals', perm: 'settings.edit', icon: <I><path d="M3 5h18v11H3zM8 20h8M12 16v4" /></I> },
   { to: '/receipt-template', label: 'navReceiptTemplate', perm: 'settings.edit', icon: <I><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 14l1-3 5-5 2 2-5 5z" /></I> },
   { to: '/settings', label: 'navSettings', perm: 'settings.edit', icon: <I><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></I> },
+  { to: '/internet', label: 'navInternet', icon: <I><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" /></I> },
   { to: '/subscription', label: 'navSubscription', perm: 'settings.edit', icon: <I><path d="M3 6h18v12H3zM3 10h18M7 15h4" /></I> },
 ]
 
@@ -62,7 +63,7 @@ export function Layout() {
   const { me, signOut, can } = useSession()
   const [open, setOpen] = useState(initialOpen)
   const unpaid = useUnpaidBills(can('sales.view')).length
-  const items = NAV.filter((i) => (!i.perm || can(i.perm)) && !(OFFLINE && i.to === '/subscription'))
+  const items = NAV.filter((i) => (!i.perm || can(i.perm)) && (i.to === '/internet' ? OFFLINE && !!me?.user.role.isOwner : !(OFFLINE && i.to === '/subscription')))
 
   const toggle = (next: boolean) => {
     setOpen(next)

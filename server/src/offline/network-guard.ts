@@ -6,6 +6,11 @@ export type BlockedRequest = { at: string; host: string; port: number | null }
 const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|::1|::ffff:127(\.\d{1,3}){3})$/i
 export const isLoopback = (host: string) => LOOPBACK.test(host)
 
+/** Единственное исключение — адреса, которые владелец сам разрешил выключателем «Работать через интернет». Только HTTPS. */
+const allowed = new Set<string>()
+export const allowHost = (host: string) => void allowed.add(host)
+export const blockHost = (host: string) => void allowed.delete(host)
+
 type Target = { host: string; port: number | null } | null
 
 /** Куда подключаются. null — именованный канал или сокет-файл: это внутри компьютера. */
@@ -33,7 +38,7 @@ export function installNetworkGuard(onBlocked: (r: BlockedRequest) => void) {
 
   net.Socket.prototype.connect = function (this: net.Socket, ...args: unknown[]) {
     const target = targetOf(args)
-    if (target && !isLoopback(target.host)) {
+    if (target && !isLoopback(target.host) && !(target.port === 443 && allowed.has(target.host))) {
       report(target.host, target.port)
       const err = Object.assign(new Error(`offline: connection to ${target.host} is blocked`), { code: 'EOFFLINE' })
       // Не сразу, а как обычная сетевая ошибка: иначе вызывающий ещё не слушает 'error' и падает весь сервер.
