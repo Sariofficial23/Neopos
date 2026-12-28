@@ -176,6 +176,13 @@
       "when": 1798132387108,
       "tag": "0024_finance_goods",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798457903411,
+      "tag": "0025_waiter_phones",
+      "breakpoints": true
     }
   ]
 }

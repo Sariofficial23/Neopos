@@ -67,7 +67,7 @@ export const setClockWrongHandler = (fn: () => void) => {
 
 export async function api<T>(
   path: string,
-  init: { method?: string; body?: unknown; as?: 'user' | 'device' | 'none' } = {},
+  init: { method?: string; body?: unknown; as?: 'user' | 'device' | 'none'; signal?: AbortSignal } = {},
 ): Promise<T> {
   const as = init.as ?? 'user'
   const token = as === 'user' ? session.get() : as === 'device' ? device.get() : null
@@ -80,6 +80,7 @@ export async function api<T>(
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      signal: init.signal,
     })
   } catch {
     throw new ApiError(0, 'network')

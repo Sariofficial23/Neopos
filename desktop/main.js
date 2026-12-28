@@ -953,6 +953,33 @@ async function smokeReceipt(js, until, shot) {
   await js(win, "document.querySelector('.rail-print').click()")
   r.copyPrinted = !!(await waitFor(async () => jobs.length > first, 20_000))
   r.copyMarked = black(jobs.at(-1)) > black(jobs[first - 1]) + 5
+  // Телефон официанта: страница открывается, заказ и счёт печатает эта касса, хотя на ней никто ничего не нажимал.
+  const before = jobs.length
+  const phone = await js(
+    win,
+    `(async () => {
+      const call = (m, p, b, t) => fetch('/api/pos' + p, { method: m, headers: { ...(b ? { 'Content-Type': 'application/json' } : {}), Authorization: 'Bearer ' + t }, body: b && JSON.stringify(b) }).then((x) => x.json())
+      const mine = sessionStorage.getItem('neopos.pos.session')
+      const { code } = await call('POST', '/phones/invite', {}, mine)
+      const { deviceToken } = await call('POST', '/phones/join', { code }, '')
+      const { token } = await call('POST', '/pin', { pin: '4321' }, deviceToken)
+      const boot = await call('GET', '/bootstrap', null, token)
+      const ids = [crypto.randomUUID(), crypto.randomUUID()]
+      const { receipt } = await call('POST', '/phone/order', { id: ids[0], tableId: boot.halls[0].tables[1].id, guests: 1, items: [{ productId: boot.products[0].id, qty: 2000, comment: 'без лука' }] }, token)
+      if (receipt) await call('POST', '/phone/bill', { id: ids[1], receiptId: receipt.id }, token)
+      let done = []
+      for (let i = 0; i < 100 && !(done.length && done.every((j) => j.done)); i++) {
+        await new Promise((ok) => setTimeout(ok, 200))
+        done = await Promise.all(ids.map((id) => call('GET', '/phone/jobs/' + id, null, token)))
+      }
+      if (receipt) await call('DELETE', '/phones/' + (await fetch('/api/pos/phones', { headers: { Authorization: 'Bearer ' + mine } }).then((x) => x.json()))[0].id, null, mine)
+      return { page: (await fetch('/phone')).ok, errors: done.flatMap((j) => (j.parts ?? [{ error: j.error }]).map((p) => p.error)), done: done.every((j) => j.done) }
+    })()`,
+  )
+  r.phonePage = phone.page
+  r.phonePrinted = phone.done && phone.errors.every((e) => e === null) && jobs.length >= before + 2
+  if (!r.phonePrinted) console.log('phone', JSON.stringify(phone), jobs.length - before)
+  if (shots) jobs.slice(before).forEach((job, i) => fs.writeFileSync(path.join(shots, `phone-print-${i}.png`), rasterToPng(job)))
   if (shots) fs.writeFileSync(path.join(shots, 'receipt-copy.png'), rasterToPng(jobs.at(-1)))
   // Чёрная полоса «ИТОГО» есть только в «Современном»: ищем строку точек почти целиком чёрную.
   r.newLook = jobs.some((job) => rasterRows(job).some((row) => row.filter((b) => b === 0xff).length > 45))
@@ -1009,7 +1036,7 @@ async function smokeWaiter(js, until, shot) {
   await pin('4321')
   r.owner = (await tiles()).length
   r.ownerMoney = await js(win, "fetch('/api/pos/shift', { headers: { Authorization: 'Bearer ' + sessionStorage.getItem('neopos.pos.session') } }).then((x) => x.json()).then((x) => (x.shift ? (x.summary ? 'visible' : 'hidden') : 'no shift'))")
-  r.ok = r.tiles === 'Menyu, Cheklar, Yangilash, Chiqish, To‘liq ekran' && r.owner === 15 && r.money === 'hidden' && r.ownerMoney === 'visible'
+  r.ok = r.tiles === 'Menyu, Cheklar, Yangilash, Chiqish, To‘liq ekran' && r.owner === 16 && r.money === 'hidden' && r.ownerMoney === 'visible'
   return r
 }
 

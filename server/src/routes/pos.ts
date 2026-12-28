@@ -18,6 +18,8 @@ import { assertCardNotNeeded, findByKey, staffKey } from '../staffKey.js'
 import { approve, billMinutes, shareOf, wasBilled } from './approval.js'
 import { askGuestsOf, autoLogoutOf, billAlertOf, blindCloseOf, dayStartOf, openingCheckOf } from './settings.js'
 import { numberBase } from './sync.js'
+import { isOffline } from '../edition.js'
+import { phoneRoutes } from '../offline/phones.js'
 import { listPrinters } from './finance.js'
 
 const idParam = z.object({ id: z.string().uuid() })
@@ -754,61 +756,64 @@ export function posRoutes(app: FastifyInstance, db: DB) {
         guests: z.number().int().min(1).max(200).default(1),
       })
       .parse(req.body)
-    const tenantId = req.auth.tenantId
-    return db.transaction(async (tx) => {
-      const shift = await openShift(tx, tenantId)
-      if (!shift) throw new HttpError(409, 'shift_closed')
-
-      // Процент обслуживания стола важнее процента способа продажи.
-      let tableServiceBp: number | null = null
-      if (body.tableId) {
-        const [t] = await tx
-          .select({ id: tables.id, serviceBp: tables.serviceBp, hallServiceBp: halls.serviceBp })
-          .from(tables)
-          .innerJoin(halls, eq(halls.id, tables.hallId))
-          .where(and(eq(tables.id, body.tableId), eq(tables.tenantId, tenantId), isNull(tables.deletedAt)))
-        if (!t) throw new HttpError(400, 'bad_table')
-        // Сначала процент стола, затем зала; если нет ни того ни другого — способа продажи.
-        tableServiceBp = t.serviceBp ?? t.hallServiceBp
-        // Если за столом уже открыт чек — возвращаем его, а не создаём второй.
-        const [existing] = await tx
-          .select({ id: receipts.id, waiterId: receipts.waiterId })
-          .from(receipts)
-          .where(and(eq(receipts.tenantId, tenantId), eq(receipts.tableId, body.tableId), eq(receipts.status, 'open')))
-        if (existing) {
-          if (existing.waiterId !== req.auth.userId && !can(req, 'receipt.see_all')) throw new HttpError(403, 'table_taken')
-          return fullReceipt(tx, tenantId, existing.id)
-        }
-      }
-
-      const types = await tx.select().from(saleTypes).where(and(eq(saleTypes.tenantId, tenantId), eq(saleTypes.active, true))).orderBy(asc(saleTypes.sort))
-      const type = body.saleTypeId
-        ? types.find((s) => s.id === body.saleTypeId)
-        : types.find((s) => s.kind === (body.tableId ? 'hall' : 'takeaway')) ?? types[0]
-      if (!type) throw new HttpError(400, 'bad_sale_type')
-
-      const [{ max }] = await tx
-        .select({ max: sql<number>`greatest(coalesce(max(${receipts.number}), 0), ${numberBase('receipt', tenantId)})::int`.mapWith(Number) })
-        .from(receipts)
-        .where(eq(receipts.tenantId, tenantId))
-      const [r] = await tx
-        .insert(receipts)
-        .values({
-          tenantId,
-          branchId: shift.branchId,
-          shiftId: shift.id,
-          number: max + 1,
-          saleTypeId: type.id,
-          tableId: body.tableId ?? null,
-          waiterId: req.auth.userId,
-          guests: body.guests,
-          serviceBp: tableServiceBp ?? type.serviceBp,
-        })
-        .returning()
-      await log(tx, req, r.id, 'receipt.open', { number: r.number })
-      return fullReceipt(tx, tenantId, r.id)
-    })
+    return db.transaction((tx) => openReceipt(tx, req, body))
   })
+
+  /** Новый чек; за занятым столом возвращает уже открытый. */
+  async function openReceipt(tx: Tx, req: FastifyRequest, body: { tableId?: string | null; saleTypeId?: string | null; guests: number }) {
+    const tenantId = req.auth.tenantId
+    const shift = await openShift(tx, tenantId)
+    if (!shift) throw new HttpError(409, 'shift_closed')
+
+    // Процент обслуживания стола важнее процента способа продажи.
+    let tableServiceBp: number | null = null
+    if (body.tableId) {
+      const [t] = await tx
+        .select({ id: tables.id, serviceBp: tables.serviceBp, hallServiceBp: halls.serviceBp })
+        .from(tables)
+        .innerJoin(halls, eq(halls.id, tables.hallId))
+        .where(and(eq(tables.id, body.tableId), eq(tables.tenantId, tenantId), isNull(tables.deletedAt)))
+      if (!t) throw new HttpError(400, 'bad_table')
+      // Сначала процент стола, затем зала; если нет ни того ни другого — способа продажи.
+      tableServiceBp = t.serviceBp ?? t.hallServiceBp
+      // Если за столом уже открыт чек — возвращаем его, а не создаём второй.
+      const [existing] = await tx
+        .select({ id: receipts.id, waiterId: receipts.waiterId })
+        .from(receipts)
+        .where(and(eq(receipts.tenantId, tenantId), eq(receipts.tableId, body.tableId), eq(receipts.status, 'open')))
+      if (existing) {
+        if (existing.waiterId !== req.auth.userId && !can(req, 'receipt.see_all')) throw new HttpError(403, 'table_taken')
+        return fullReceipt(tx, tenantId, existing.id)
+      }
+    }
+
+    const types = await tx.select().from(saleTypes).where(and(eq(saleTypes.tenantId, tenantId), eq(saleTypes.active, true))).orderBy(asc(saleTypes.sort))
+    const type = body.saleTypeId
+      ? types.find((s) => s.id === body.saleTypeId)
+      : types.find((s) => s.kind === (body.tableId ? 'hall' : 'takeaway')) ?? types[0]
+    if (!type) throw new HttpError(400, 'bad_sale_type')
+
+    const [{ max }] = await tx
+      .select({ max: sql<number>`greatest(coalesce(max(${receipts.number}), 0), ${numberBase('receipt', tenantId)})::int`.mapWith(Number) })
+      .from(receipts)
+      .where(eq(receipts.tenantId, tenantId))
+    const [r] = await tx
+      .insert(receipts)
+      .values({
+        tenantId,
+        branchId: shift.branchId,
+        shiftId: shift.id,
+        number: max + 1,
+        saleTypeId: type.id,
+        tableId: body.tableId ?? null,
+        waiterId: req.auth.userId,
+        guests: body.guests,
+        serviceBp: tableServiceBp ?? type.serviceBp,
+      })
+      .returning()
+    await log(tx, req, r.id, 'receipt.open', { number: r.number })
+    return fullReceipt(tx, tenantId, r.id)
+  }
 
   app.get('/api/pos/receipts/:id', pos, async (req) => {
     const { id } = idParam.parse(req.params)
@@ -856,50 +861,57 @@ export function posRoutes(app: FastifyInstance, db: DB) {
     const body = z
       .object({ productId: z.string().uuid(), qty: z.number().int().min(1).max(1_000_000).default(1000) })
       .parse(req.body)
-    const tenantId = req.auth.tenantId
     return db.transaction(async (tx) => {
       await loadOpen(tx, req, id)
-      const [p] = await tx
-        .select()
-        .from(products)
-        .where(and(eq(products.id, body.productId), eq(products.tenantId, tenantId), isNull(products.deletedAt)))
-      if (!p || !p.active || p.type === 'ingredient') throw new HttpError(400, 'bad_product')
-      if (p.stopped) throw new HttpError(409, 'product_stopped')
-
-      // Ещё не отправленная строка с тем же товаром — просто увеличиваем количество.
-      const [same] = await tx
-        .select()
-        .from(receiptItems)
-        .where(
-          and(
-            eq(receiptItems.receiptId, id),
-            eq(receiptItems.productId, p.id),
-            isNull(receiptItems.sentAt),
-            isNull(receiptItems.voidedAt),
-            eq(receiptItems.price, p.price),
-          ),
-        )
-      if (same) {
-        const qty = same.qty + body.qty
-        await tx.update(receiptItems).set({ qty, ...lineSums(p.price, qty, same.discountPercent, same.discountAmount) }).where(eq(receiptItems.id, same.id))
-      } else {
-        await tx.insert(receiptItems).values({
-          tenantId,
-          receiptId: id,
-          productId: p.id,
-          name: p.name,
-          departmentId: p.departmentId,
-          price: p.price,
-          cost: p.cost,
-          qty: body.qty,
-          total: Math.round((p.price * body.qty) / 1000),
-          addedBy: req.auth.userId,
-        })
-      }
+      await addItem(tx, req, id, body)
       await recalc(tx, id)
-      return fullReceipt(tx, tenantId, id)
+      return fullReceipt(tx, req.auth.tenantId, id)
     })
   })
+
+  /** Добавить товар в открытый чек. Комментарий задан — складываем только с такой же строкой; суммы чека пересчитывает вызывающий. */
+  async function addItem(tx: Tx, req: FastifyRequest, id: string, body: { productId: string; qty: number; comment?: string | null }) {
+    const tenantId = req.auth.tenantId
+    const [p] = await tx
+      .select()
+      .from(products)
+      .where(and(eq(products.id, body.productId), eq(products.tenantId, tenantId), isNull(products.deletedAt)))
+    if (!p || !p.active || p.type === 'ingredient') throw new HttpError(400, 'bad_product')
+    if (p.stopped) throw new HttpError(409, 'product_stopped')
+
+    // Ещё не отправленная строка с тем же товаром — просто увеличиваем количество.
+    const [same] = await tx
+      .select()
+      .from(receiptItems)
+      .where(
+        and(
+          eq(receiptItems.receiptId, id),
+          eq(receiptItems.productId, p.id),
+          isNull(receiptItems.sentAt),
+          isNull(receiptItems.voidedAt),
+          eq(receiptItems.price, p.price),
+          body.comment === undefined ? undefined : sql`${receiptItems.comment} is not distinct from ${body.comment}`,
+        ),
+      )
+    if (same) {
+      const qty = same.qty + body.qty
+      await tx.update(receiptItems).set({ qty, ...lineSums(p.price, qty, same.discountPercent, same.discountAmount) }).where(eq(receiptItems.id, same.id))
+    } else {
+      await tx.insert(receiptItems).values({
+        tenantId,
+        receiptId: id,
+        productId: p.id,
+        name: p.name,
+        departmentId: p.departmentId,
+        price: p.price,
+        cost: p.cost,
+        qty: body.qty,
+        total: Math.round((p.price * body.qty) / 1000),
+        comment: body.comment ?? null,
+        addedBy: req.auth.userId,
+      })
+    }
+  }
 
   /** Изменить количество или комментарий у ещё не отправленной позиции; 0 — убрать её. */
   app.patch('/api/pos/receipts/:id/items/:itemId', pos, async (req) => {
@@ -960,41 +972,51 @@ export function posRoutes(app: FastifyInstance, db: DB) {
     const { id } = idParam.parse(req.params)
     return db.transaction(async (tx) => {
       await loadOpen(tx, req, id)
-      const sent = await tx
-        .update(receiptItems)
-        .set({ sentAt: new Date() })
-        .where(and(eq(receiptItems.receiptId, id), isNull(receiptItems.sentAt), isNull(receiptItems.voidedAt)))
-        .returning({ id: receiptItems.id, name: receiptItems.name, qty: receiptItems.qty, departmentId: receiptItems.departmentId, comment: receiptItems.comment })
-      if (sent.length) await log(tx, req, id, 'receipt.send', { items: sent.length })
-      return { receipt: await fullReceipt(tx, req.auth.tenantId, id), sent }
+      return sendItems(tx, req, id)
     })
   })
+
+  /** Отметить всё новое в чеке отправленным на кухню. */
+  async function sendItems(tx: Tx, req: FastifyRequest, id: string) {
+    const sent = await tx
+      .update(receiptItems)
+      .set({ sentAt: new Date() })
+      .where(and(eq(receiptItems.receiptId, id), isNull(receiptItems.sentAt), isNull(receiptItems.voidedAt)))
+      .returning({ id: receiptItems.id, name: receiptItems.name, qty: receiptItems.qty, departmentId: receiptItems.departmentId, comment: receiptItems.comment })
+    if (sent.length) await log(tx, req, id, 'receipt.send', { items: sent.length })
+    return { receipt: await fullReceipt(tx, req.auth.tenantId, id), sent }
+  }
 
   /** Гостю распечатан счёт (предчек): отмечаем это, стол в зале меняет цвет. */
   app.post('/api/pos/receipts/:id/bill', pos, async (req) => {
     const { id } = idParam.parse(req.params)
-    return db.transaction(async (tx) => {
-      const r = await loadOpen(tx, req, id, true)
-      // Вместе со счётом уходит на кухню всё, что ещё не отправлено: гость платит за то, что в счёте.
-      const sent = await tx
-        .update(receiptItems)
-        .set({ sentAt: new Date() })
-        .where(and(eq(receiptItems.receiptId, id), isNull(receiptItems.sentAt), isNull(receiptItems.voidedAt)))
-        .returning({ id: receiptItems.id })
-      // Тот же самый счёт ещё раз — это копия: её могут показать другому столу. Если в чек что-то добавили, счёт новый.
-      const [last] = await tx
-        .select({ data: auditLog.data })
-        .from(auditLog)
-        .where(and(eq(auditLog.receiptId, id), eq(auditLog.action, 'receipt.bill')))
-        .orderBy(desc(auditLog.createdAt))
-        .limit(1)
-      const copy = !!last && last.data.total === r.total && sent.length === 0
-      await tx.update(receipts).set({ billPrinted: true }).where(eq(receipts.id, id))
-      // Повторная печать не сбрасывает отсчёт «счёт выдан N минут назад».
-      await log(tx, req, id, 'receipt.bill', { total: r.total, reprint: r.billPrinted, copy, timer: !copy || !r.billPrinted })
-      return { receipt: await fullReceipt(tx, req.auth.tenantId, id), sentIds: sent.map((s) => s.id), copy }
-    })
+    return db.transaction((tx) => billReceipt(tx, req, id))
   })
+
+  async function billReceipt(tx: Tx, req: FastifyRequest, id: string) {
+    const r = await loadOpen(tx, req, id, true)
+    // Вместе со счётом уходит на кухню всё, что ещё не отправлено: гость платит за то, что в счёте.
+    const sent = await tx
+      .update(receiptItems)
+      .set({ sentAt: new Date() })
+      .where(and(eq(receiptItems.receiptId, id), isNull(receiptItems.sentAt), isNull(receiptItems.voidedAt)))
+      .returning({ id: receiptItems.id })
+    // Тот же самый счёт ещё раз — это копия: её могут показать другому столу. Если в чек что-то добавили, счёт новый.
+    const [last] = await tx
+      .select({ data: auditLog.data })
+      .from(auditLog)
+      .where(and(eq(auditLog.receiptId, id), eq(auditLog.action, 'receipt.bill')))
+      .orderBy(desc(auditLog.createdAt))
+      .limit(1)
+    const copy = !!last && last.data.total === r.total && sent.length === 0
+    await tx.update(receipts).set({ billPrinted: true }).where(eq(receipts.id, id))
+    // Повторная печать не сбрасывает отсчёт «счёт выдан N минут назад».
+    await log(tx, req, id, 'receipt.bill', { total: r.total, reprint: r.billPrinted, copy, timer: !copy || !r.billPrinted })
+    return { receipt: await fullReceipt(tx, req.auth.tenantId, id), sentIds: sent.map((s) => s.id), copy }
+  }
+
+  // Телефоны официантов работают через главную кассу — только в офлайн-версии.
+  if (isOffline()) phoneRoutes(app, db, { openReceipt, addItem, loadOpen, recalc, sendItems, billReceipt, fullReceipt })
 
   /**
    * Напечатать чек оплаченного счёта снова. Касса спрашивает разрешение здесь, поэтому печать всегда остаётся в истории.

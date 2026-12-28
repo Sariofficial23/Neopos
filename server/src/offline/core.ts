@@ -100,7 +100,7 @@ export async function startCore(o: CoreOptions) {
       /** Токен первой кассы: после восстановления главный компьютер продолжает работать как она. */
       async mainDeviceToken() {
         const t = schema.terminals
-        const [main] = await db.select({ id: t.id, tenantId: t.tenantId }).from(t).where(and(eq(t.active, true), isNotNull(t.code))).orderBy(asc(t.createdAt)).limit(1)
+        const [main] = await db.select({ id: t.id, tenantId: t.tenantId }).from(t).where(and(eq(t.active, true), eq(t.kind, 'kassa'), isNotNull(t.code))).orderBy(asc(t.createdAt)).limit(1)
         return main ? app.jwt.sign({ kind: 'device', tid: main.tenantId, did: main.id }, { expiresIn: '3650d' }) : null
       },
     }

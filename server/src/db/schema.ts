@@ -551,6 +551,38 @@ export const auditLog = pgTable(
   ],
 )
 
+// ───────────── Печать заказов с телефонов ─────────────
+
+/** Что напечатать: бегунок отдела (key — его id, пусто — без отдела) или счёт гостю (key — bill). error: null — напечатано. */
+export type PrintPart = { key: string; error?: string | null }
+
+/**
+ * Телефон сам печатать не умеет: его заказы печатает главная касса. Номер задания придумывает телефон,
+ * поэтому повтор после обрыва связи не создаёт второй заказ. Задание переживает перезапуск кассы.
+ */
+export const printJobs = pgTable(
+  'print_jobs',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: tenantRef(),
+    receiptId: uuid('receipt_id')
+      .notNull()
+      .references(() => receipts.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').references(() => users.id),
+    lang: text('lang').$type<'uz' | 'ru'>().notNull(),
+    itemIds: jsonb('item_ids').$type<string[]>().notNull(),
+    parts: jsonb('parts').$type<PrintPart[]>().notNull(),
+    /** Счёт печатают повторно: на нём стоит «копия» */
+    copy: boolean('copy').notNull().default(false),
+    state: text('state').$type<'pending' | 'printing' | 'done'>().notNull(),
+    /** Когда задание поставлено в очередь (или повторено) */
+    queuedAt: timestamp('queued_at', { withTimezone: true }).notNull().defaultNow(),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('print_jobs_state_idx').on(t.tenantId, t.state)],
+)
+
 // ───────────── Терминалы и Telegram ─────────────
 
 export const terminals = pgTable(
@@ -567,6 +599,8 @@ export const terminals = pgTable(
     /** Пароль терминала: его задают в панели и вводят на кассе вместе с брендом. Виден владельцу в списке. */
     password: text('password'),
     active: boolean('active').notNull().default(true),
+    /** kassa — компьютер с кассой, phone — телефон официанта */
+    kind: text('kind').$type<'kassa' | 'phone'>().notNull().default('kassa'),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
     /** Когда этот терминал в последний раз обменивался с облаком как главный терминал (локальная сеть) */
     syncAt: timestamp('sync_at', { withTimezone: true }),

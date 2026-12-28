@@ -233,12 +233,17 @@ let logoUrl: string | null = null
 export function setPrintContext(boot: Boot) {
   netPrinters = boot.printers ?? []
   printLang = boot.user.lang
+  void loadLogo(boot)
+}
+
+/** Логотип для чеков; ждать его нужно, только если печатаем сразу после запуска. */
+export async function loadLogo(boot: Pick<Boot, 'print' | 'brand'>) {
   const url = boot.print.style?.logo && boot.brand?.logo ? API_BASE + boot.brand.logo : null
   if (url === logoUrl) return
   logoUrl = url
   logo = null
   if (url)
-    void printLogo(url).then((v) => {
+    await printLogo(url).then((v) => {
       // Не загрузился — попробуем при следующем обновлении данных кассы.
       if (logoUrl === url) v ? (logo = v) : (logoUrl = null)
     })
@@ -261,7 +266,7 @@ const PRINT_ERRORS: Record<string, { uz: string; ru: string }> = {
   printer_driver: { uz: 'bu ofis printeri: avval Windows drayverini o‘rnating', ru: 'это офисный принтер: сначала установите его драйвер в Windows' },
   printer_unreachable: { uz: 'printer tarmoqda topilmadi', ru: 'принтер не найден в сети' },
 }
-const errorText = (code?: string) => (code && PRINT_ERRORS[code]?.[printLang]) || code || 'error'
+const errorText = (code: string | undefined, lang: Lang) => (code && PRINT_ERRORS[code]?.[lang]) || code || 'error'
 
 /** Принтер, на который касса печатает сама: по сети или по USB-кабелю. */
 type Target = { id: string; label: string; departmentIds: string[]; receipts: boolean; send: (docs: string[]) => Promise<{ ok: boolean; error?: string }> }
@@ -285,10 +290,10 @@ const usbTarget = (p: UsbPrinter): Target => ({
  * печатается как раньше: на принтер Windows без окна или через окно печати браузера.
  * Возвращает текст ошибки, если что-то не напечаталось, иначе null.
  */
-export async function printSlips(slips: string[]): Promise<string | null> {
+export async function printSlips(slips: string[], ctx: { printers: NetPrinter[]; lang: Lang } = { printers: netPrinters, lang: printLang }): Promise<string | null> {
   if (!slips.length) return null
   const live: Target[] = [
-    ...(desktop?.printNet ? netPrinters.filter((p) => p.active).map(netTarget) : []),
+    ...(desktop?.printNet ? ctx.printers.filter((p) => p.active).map(netTarget) : []),
     ...((await desktop?.usbPrinters?.()) ?? []).filter((p) => p.active).map(usbTarget),
   ]
   const errors: string[] = []
@@ -315,7 +320,7 @@ export async function printSlips(slips: string[]): Promise<string | null> {
     const results = await Promise.all(
       [...byPrinter.values()].map(async ({ printer, docs }) => {
         const res = await printer.send(docs)
-        return res.ok ? null : `${printer.label} — ${errorText(res.error)}`
+        return res.ok ? null : `${printer.label} — ${errorText(res.error, ctx.lang)}`
       }),
     )
     for (const r of results) if (r) errors.push(r)
@@ -359,14 +364,14 @@ export function recoverySlip(code: string, login: string, lang: Lang): string {
 /** Пробный чек по USB-кабелю. */
 export async function testUsbPrinter(p: { device: string; name: string; width: number }, venue: string): Promise<string | null> {
   const res = await desktop!.usbPrint!({ device: p.device, width: p.width, slips: [testSlip(venue, p.name, 'USB')] })
-  return res.ok ? null : errorText(res.error)
+  return res.ok ? null : errorText(res.error, printLang)
 }
 
 /** Пробный чек на конкретный сетевой принтер. */
 export async function testNetPrinter(printer: NetPrinter, venue: string): Promise<string | null> {
   if (!desktop?.printNet) return 'no_desktop'
   const res = await desktop.printNet({ ip: printer.ip, port: printer.port, width: printer.width, slips: [testSlip(venue, printer.name, `${printer.ip}:${printer.port}`)] })
-  return res.ok ? null : errorText(res.error)
+  return res.ok ? null : errorText(res.error, printLang)
 }
 
 /** Стили для печати из браузера: на экране бегунков не видно, на бумаге — только они. */

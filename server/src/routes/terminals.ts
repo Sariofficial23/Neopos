@@ -41,7 +41,8 @@ export function terminalRoutes(app: FastifyInstance, db: DB) {
     const rows = await db
       .select({ id: terminals.id, name: terminals.name, password: terminals.password, active: terminals.active, lastSeenAt: terminals.lastSeenAt, syncAt: terminals.syncAt, createdAt: terminals.createdAt })
       .from(terminals)
-      .where(eq(terminals.tenantId, tenantId))
+      // Телефоны официантов подключают и отключают на самой кассе.
+      .where(and(eq(terminals.tenantId, tenantId), eq(terminals.kind, 'kassa')))
       .orderBy(asc(terminals.createdAt))
     // Бренд для входа на кассе — логин владельца заведения.
     const [owner] = await db
@@ -116,7 +117,7 @@ export function terminalRoutes(app: FastifyInstance, db: DB) {
     const rows = await db
       .select({ id: terminals.id, name: terminals.name, lastSeenAt: terminals.lastSeenAt, syncAt: terminals.syncAt, createdAt: terminals.createdAt })
       .from(terminals)
-      .where(and(eq(terminals.tenantId, device.tid), eq(terminals.active, true)))
+      .where(and(eq(terminals.tenantId, device.tid), eq(terminals.active, true), eq(terminals.kind, 'kassa')))
     const now = Date.now()
     // На главном терминале «главный» — тот, чьим токеном идёт обмен с облаком; в облаке — тот, кто недавно обменивался.
     let mainId: string | null = null

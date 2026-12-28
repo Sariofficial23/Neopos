@@ -10,6 +10,7 @@ import { Hall } from './Hall'
 import { makeT, type Key } from './i18n'
 import { OFFLINE } from './offline'
 import { setPrintContext } from './print'
+import { usePrintAgent } from './PrintAgent'
 import { OfflineStart } from './Setup'
 import { Order } from './Order'
 
@@ -151,6 +152,7 @@ export function App() {
     setHasDevice(false)
   }, [logout])
   useTerminalPing(hasDevice, deviceLost)
+  usePrintAgent()
 
   const toast = useCallback((text: string) => {
     setToastText(text)

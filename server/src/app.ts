@@ -116,7 +116,7 @@ const CSP = [
  * из компьютеров, мог бы добраться до сервера через подставное имя (DNS rebinding).
  * Первая настройка, восстановление пароля и панель владельца — только на самом главном компьютере: по сети работает касса.
  */
-const MAIN_ONLY = /^\/(panel(\/|$)|api\/(auth\/login|offline\/(setup|recovery))(\/|$))/i
+const MAIN_ONLY = /^\/(panel(\/|$)|api\/(auth\/login|print|offline\/(setup|recovery))(\/|$))/i
 
 function onlyThisVenue(app: FastifyInstance) {
   app.addHook('onRequest', async (req, reply) => {

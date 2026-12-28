@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>NeoPos Официант: варианты дизайна</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:Roboto,'Segoe UI',system-ui,sans-serif;background:#e4e1ee;color:#1b1433;padding:40px;width:1680px}
+section{padding:0 0 56px}
+h1{font-size:34px;font-weight:700;letter-spacing:-.02em}
+h1+p{font-size:19px;color:#5a5474;margin:8px 0 28px;max-width:1100px;line-height:1.45}
+.row{display:flex;gap:40px}
+figure{width:370px}
+figcaption{font-size:17px;font-weight:600;margin-top:14px;text-align:center}
+.ph{width:370px;height:760px;border-radius:38px;border:7px solid #17131f;background:var(--page);overflow:hidden;display:flex;flex-direction:column;position:relative;color:var(--ink)}
+.st{height:30px;padding:0 22px;display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:500;flex:none;background:var(--top);color:var(--topink)}
+.hd{height:58px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--top);color:var(--topink);font-size:20px;font-weight:600}
+.hd .r{margin-left:auto;font-size:15px;font-weight:500;opacity:.85}
+.bd{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.ft{flex:none;padding:12px 14px 18px;background:var(--card);border-top:1px solid var(--line)}
+.bt{height:58px;border-radius:14px;background:var(--np);color:#fff;font-size:18px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 18px}
+.bt.sp{justify-content:space-between}
+.bt.sec{background:none;color:var(--np);box-shadow:inset 0 0 0 1.5px var(--line);margin-top:10px;height:50px;font-size:16px}
+.mut{color:var(--mut)}.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.tabs{display:flex;gap:8px;padding:12px 14px 4px;flex:none;overflow:hidden}
+.tabs span{height:42px;padding:0 16px;border-radius:12px;display:flex;align-items:center;font-size:16px;font-weight:500;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);white-space:nowrap;flex:none}
+.tabs .on{background:var(--np);color:#fff;box-shadow:none}
+.step{display:flex;align-items:center;gap:4px;font-size:18px;font-weight:600}
+.step i{width:42px;height:42px;border-radius:11px;background:var(--tint);color:var(--npd);display:grid;place-items:center;font-style:normal;font-size:24px;font-weight:400}
+.step b{min-width:28px;text-align:center}
+.lab{font-size:14px;font-weight:600;color:var(--mut);padding:14px 16px 6px}
+.li{display:flex;align-items:center;gap:12px;padding:10px 16px;min-height:62px;border-bottom:1px solid var(--line);background:var(--card)}
+.li .n{flex:1;font-size:17px;font-weight:500;line-height:1.25}.li small{display:block;font-size:14px;font-weight:400;color:var(--mut);margin-top:2px}
+.sum{display:flex;justify-content:space-between;font-size:20px;font-weight:700;padding:0 2px 12px}
+.ok{width:92px;height:92px;border-radius:50%;background:var(--good);color:#fff;display:grid;place-items:center;margin:44px auto 18px}.ok svg{width:46px;height:46px;stroke-width:2.6}
+.big{font-size:25px;font-weight:700;text-align:center}.sub{text-align:center;font-size:16px;color:var(--mut);margin:6px 24px 22px;line-height:1.4}
+.pr{color:var(--good);font-size:15px;font-weight:600}
+.A,.B,.X{--page:#f1effa;--card:#fff;--ink:#1b1433;--mut:#6b6585;--line:#e2def5;--np:#5b45e0;--npd:#3e2bb8;--tint:#edeafe;--soft:#8e7bf5;--top:#1b1433;--topink:#fff;--good:#1a9d57;--hot:#d9573b}
+.B{--page:#fff;--top:#fff;--topink:#1b1433}
+.C{--page:#14101f;--card:#1f1930;--ink:#f4f1ff;--mut:#a79fc4;--line:#342b4d;--np:#7a65f5;--npd:#d8d0ff;--tint:#342a58;--soft:#4a3f78;--top:#14101f;--topink:#f4f1ff;--good:#2fb56f;--hot:#e8735a}
+/* A */
+.tg{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:12px 14px}
+.tb{height:98px;border-radius:12px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:23px;font-weight:700}
+.tb small{font-size:14px;font-weight:500}.tb.m{background:var(--np);color:#fff;box-shadow:none}.tb.o{background:var(--soft);color:#fff;box-shadow:none}.tb.h{background:var(--hot);color:#fff;box-shadow:none}
+.A .tb.o{background:#dcd6fa;color:#3e2bb8}
+.pg{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px 14px}
+.pc{height:106px;border-radius:12px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);padding:12px;font-size:17px;font-weight:600;line-height:1.2;display:flex;flex-direction:column;justify-content:space-between;position:relative}
+.pc span.num{font-size:15px;font-weight:500;color:var(--mut)}.pc.in{box-shadow:inset 0 0 0 2.5px var(--np)}
+.pc em{position:absolute;right:10px;bottom:10px;min-width:32px;height:32px;padding:0 8px;border-radius:10px;background:var(--np);color:#fff;font-style:normal;font-weight:700;font-size:17px;display:grid;place-items:center}
+/* B */
+.B .li{padding:10px 18px}.sq{width:52px;height:52px;border-radius:13px;display:grid;place-items:center;font-size:21px;font-weight:700;background:var(--np);color:#fff;flex:none}.sq.h{background:var(--hot)}
+.fr{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;padding:4px 18px}.fr span{height:54px;border-radius:13px;background:var(--tint);color:var(--npd);display:grid;place-items:center;font-size:19px;font-weight:600}
+.srch{margin:2px 18px 8px;height:48px;border-radius:13px;background:#f1effa;display:flex;align-items:center;gap:10px;padding:0 14px;font-size:16px;color:var(--mut);flex:none}
+.split{flex:1;min-height:0;display:flex}.rail{width:96px;background:#f1effa;flex:none;display:flex;flex-direction:column}.rail span{height:66px;display:grid;place-items:center;font-size:15px;font-weight:500;color:var(--mut);text-align:center}.rail .on{background:#fff;color:var(--npd);font-weight:700}
+.B .split .li{padding:8px 12px 8px 14px}.B .split .n{font-size:16px}
+.plus{width:46px;height:46px;border-radius:12px;background:var(--tint);color:var(--npd);display:grid;place-items:center;font-size:26px;flex:none}.plus.on{background:var(--np);color:#fff;font-size:19px;font-weight:700}
+/* C */
+.chk{padding:4px 0;background:var(--card);flex:none;border-bottom:1px solid var(--line)}.chk div{display:flex;gap:10px;padding:7px 16px;font-size:16px}.chk div b{min-width:26px}.chk .num{margin-left:auto}
+.C .pg{grid-template-columns:repeat(3,1fr);gap:8px;padding:10px 12px}.C .pc{height:92px;font-size:15px;padding:10px}.C .pc span.num{font-size:14px}
+.C .pc.in{background:var(--np);box-shadow:none}.C .pc.in span.num{color:#fff}.C .pc em{background:#fff;color:#3e2bb8;min-width:28px;height:28px;font-size:15px;right:8px;bottom:8px}
+/* connect */
+.cam{margin:22px 34px;height:290px;border-radius:24px;background:#2a2440;display:grid;place-items:center;color:#fff}.cam div{width:170px;height:170px;border:4px solid #fff;border-radius:22px;display:grid;place-items:center;font-size:44px;font-weight:700}
+.dots{display:flex;gap:16px;justify-content:center;margin:26px 0 30px}.dots i{width:17px;height:17px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--np)}.dots .f{background:var(--np)}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:0 34px}.pad span{height:76px;border-radius:16px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);display:grid;place-items:center;font-size:28px;font-weight:500}.pad .e{background:none;box-shadow:none}
+.warn{background:var(--hot);color:#fff;padding:12px 16px;font-size:16px;font-weight:600;line-height:1.35}
+::-webkit-scrollbar{display:none}</style></head><body><script>
+const back='<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>', tick='<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>', glass='<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>'
+const f=(n)=>String(n).replace(/\B(?=(\d{3})+$)/g,' ')
+const ph=(k,cap,body)=>`<figure><div class="ph ${k}"><div class="st num"><span>19:42</span><span>Wi‑Fi · 86%</span></div>${body}</div><figcaption>${cap}</figcaption></figure>`
+const hd=(t,r='',b=true)=>`<div class="hd">${b?back:''}<span>${t}</span><span class="r">${r}</span></div>`
+const step=(n)=>`<span class="step num"><i>−</i><b>${n}</b><i>+</i></span>`
+const menu=[['Говядина',22000,4],['Баранина',26000],['Курица',18000],['Люля-кебаб',20000],['Печень',17000],['Крылышки',19000],['Овощи на мангале',15000],['Грибы',16000],['Утка',30000]]
+const cats=['Шашлык','Плов','Салаты','Супы','Напитки','Десерты']
+const fresh=[['Шашлык из говядины',4,22000,'без лука'],['Ачичук',1,18000],['Кола 1 л',1,16000]], sent=[['Плов',2,45000],['Чай зелёный',1,8000]]
+const total=[...fresh,...sent].reduce((a,x)=>a+x[1]*x[2],0)
+const tabs=(a)=>`<div class="tabs">${a.map((x,i)=>`<span class="${i?'':'on'}">${x}</span>`).join('')}</div>`
+const cards=(n)=>`<div class="pg">${menu.slice(0,n).map(([x,p,q])=>`<div class="pc ${q?'in':''}">${x}<span class="num">${f(p)}</span>${q?`<em class="num">${q}</em>`:''}</div>`).join('')}</div>`
+const order=(k)=>hd('Стол 7','Заказ №128')+`<div class="bd"><div class="lab">Новое, ещё не отправлено</div>${fresh.map(([n,q,p,c])=>`<div class="li"><span class="n">${n}<small class="num">${f(q*p)}${c?' · '+c:''}</small></span>${step(q)}</div>`).join('')}<div class="lab">Уже готовят</div>${sent.map(([n,q,p])=>`<div class="li"><span class="n">${n}<small class="num">${f(q*p)}</small></span><b class="num mut">× ${q}</b></div>`).join('')}</div><div class="ft"><div class="sum num"><span>Итого</span><span>${f(total)} сум</span></div><div class="bt">Отправить на кухню</div><div class="bt sec">Напечатать счёт</div></div>`
+const done=()=>hd('Стол 7','',false)+`<div class="bd"><div class="ok">${tick}</div><div class="big">Заказ отправлен</div><div class="sub">Чеки вышли в отделах, заказ виден на кассе</div>${[['Мангал','Шашлык из говядины × 4'],['Холодный цех','Ачичук × 1'],['Бар','Кола 1 л × 1']].map(([a,b])=>`<div class="li"><span class="n">${a}<small>${b}</small></span><span class="pr">Напечатан</span></div>`).join('')}</div><div class="ft"><div class="bt">К столам</div></div>`
+const sec=(t,p,s)=>`<section><h1>${t}</h1><p>${p}</p><div class="row">${s.join('')}</div></section>`
+const T=[['1'],['2','m','164 000'],['3','o','Занят'],['4'],['5','m','312 000'],['6','h','25 минут'],['7','m','98 000'],['8'],['9','o','Занят'],['10'],['11'],['12','o','Занят'],['13'],['14'],['15']]
+const grid=()=>`<div class="tg">${T.map(([n,k='',s])=>`<div class="tb ${k}">${n}${s?`<small class="num">${s}</small>`:''}</div>`).join('')}</div>`
+const bar=`<div class="ft"><div class="bt sp num"><span>Заказ · 3 новых</span><span>${f(total)}</span></div></div>`
+const A=[ph('A','1. Столы',hd('Столы','Азиз',false)+`<div class="bd">${tabs(['Зал','Терраса','VIP'])}${grid()}</div>`),
+ ph('A','2. Меню',hd('Стол 7',glass)+`<div class="bd">${tabs(cats)}${cards(8)}</div>${bar}`),ph('A','3. Заказ',order()),ph('A','4. Отправлено',done())]
+const B=[ph('B','1. Столы',hd('Мои столы','Азиз',false)+`<div class="bd">${[['6','h','Давно не подходили','187 000','25 мин'],['5','','Счёт напечатан','312 000','4 мин'],['7','','Готовят','98 000','8 мин'],['2','','Готовят','164 000','12 мин']].map(([n,k,s,m,w])=>`<div class="li" style="min-height:76px"><span class="sq ${k}">${n}</span><span class="n">${s}<small>${w}</small></span><b class="num">${m}</b></div>`).join('')}<div class="lab" style="padding:20px 18px 10px">Свободные столы</div><div class="fr">${[1,4,8,10,11,13,14,15].map(x=>`<span>${x}</span>`).join('')}</div><div class="lab" style="padding:20px 18px 10px">Терраса</div><div class="fr">${[21,22,24,25].map(x=>`<span>${x}</span>`).join('')}</div></div>`),
+ ph('B','2. Меню',hd('Стол 7')+`<div class="bd"><div class="srch">${glass} Найти блюдо</div><div class="split"><div class="rail">${cats.map((x,i)=>`<span class="${i?'':'on'}">${x}</span>`).join('')}</div><div style="flex:1">${menu.slice(0,8).map(([n,p,q])=>`<div class="li"><span class="n">${n}<small class="num">${f(p)}</small></span><span class="plus num ${q?'on':''}">${q||'+'}</span></div>`).join('')}</div></div></div>${bar}`),ph('B','3. Заказ',order()),ph('B','4. Отправлено',done())]
+const C=[ph('C','1. Столы',hd('Столы','Азиз',false)+`<div class="bd">${tabs(['Зал','Терраса','VIP'])}${grid()}</div>`),
+ ph('C','2. Меню и заказ вместе',hd('Стол 7',f(total)+' сум')+`<div class="bd"><div class="chk num">${fresh.map(([n,q,p])=>`<div><b>${q}</b><span>${n}</span><span class="num">${f(q*p)}</span></div>`).join('')}<div class="mut"><span>Уже готовят: 2 блюда</span><span class="num">98 000</span></div></div>${tabs(cats)}${cards(9)}</div><div class="ft"><div class="bt">Отправить на кухню</div></div>`),ph('C','3. Заказ целиком',order()),ph('C','4. Отправлено',done())]
+const X=[ph('X','Первый запуск: QR с кассы',hd('NeoPos Официант','',false)+`<div class="bd"><div class="cam"><div>QR</div></div><div class="big">Наведите на экран кассы</div><div class="sub">Касса → меню → «Телефоны официантов». Делается один раз.</div></div><div class="ft"><div class="bt sec" style="margin:0">Ввести адрес вручную</div></div>`),
+ ph('X','Каждый день: ПИН-код',hd('NeoPos Официант','',false)+`<div class="bd" style="padding-top:34px"><div class="big">Введите ПИН-код</div><div class="dots"><i class="f"></i><i class="f"></i><i></i><i></i></div><div class="pad">${[1,2,3,4,5,6,7,8,9].map(x=>`<span>${x}</span>`).join('')}<span class="e"></span><span>0</span><span class="e">⌫</span></div></div>`),
+ ph('X','Пропал Wi‑Fi',hd('Стол 7','Заказ №128')+`<div class="warn">Нет связи с кассой. Заказ не отправлен, но сохранён в телефоне.</div><div class="bd"><div class="lab">Новое, ещё не отправлено</div>${fresh.map(([n,q,p,c])=>`<div class="li"><span class="n">${n}<small class="num">${f(q*p)}${c?' · '+c:''}</small></span>${step(q)}</div>`).join('')}</div><div class="ft"><div class="bt">Отправить ещё раз</div></div>`),
+ ph('X','Принтер не печатает',hd('Стол 7','',false)+`<div class="warn">Принтер «Мангал» не ответил. Предупредите повара или повторите печать.</div><div class="bd">${[['Мангал','Шашлык из говядины × 4',0],['Холодный цех','Ачичук × 1',1],['Бар','Кола 1 л × 1',1]].map(([a,b,o])=>`<div class="li"><span class="n">${a}<small>${b}</small></span><span class="pr" ${o?'':'style="color:var(--hot)"'}>${o?'Напечатан':'Не напечатан'}</span></div>`).join('')}</div><div class="ft"><div class="bt">Повторить печать</div><div class="bt sec">К столам</div></div>`)]
+document.body.innerHTML=sec('Вариант 1. Как на кассе','Те же плитки и цвета, что на вашей кассе. Кто работал за кассой, поймёт телефон сразу.',A)+sec('Вариант 2. Списком','Сверху столы, где вас ждут. Блюда идут строками, кнопка «плюс» под большим пальцем: удобно одной рукой.',B)+sec('Вариант 3. Тёмный, всё на одном экране','Заказ виден над меню, отправить можно без перехода на другой экран. Не слепит вечером в зале.',C)+sec('Общее для всех вариантов','Подключение телефона и два случая, когда что-то пошло не так.',X)
+document.querySelectorAll('section').forEach((s,i)=>s.id='s'+(i+1))
+</script></body></html>
