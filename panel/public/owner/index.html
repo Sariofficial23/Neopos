@@ -38,6 +38,30 @@
   .row i { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
   .row i::before { content: ""; display: block; height: 100%; width: var(--w); border-radius: 3px; background: var(--bar); }
   .note { display: flex; justify-content: space-between; gap: 12px; }
+  .nav { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .nav button { background: var(--card); color: inherit; border: 0; border-radius: 18px; padding: 14px; text-align: left; font: inherit; box-shadow: 0 1px 2px rgb(27 20 51 / .06); min-width: 0; min-height: 92px; }
+  .nav button:active, .chips button:active { opacity: .7; }
+  .nav .wide { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; gap: 0 12px; align-items: center; min-height: 68px; }
+  .nav em { font-style: normal; font-size: 22px; line-height: 1.3; display: block; }
+  .nav b { display: block; font-weight: 700; }
+  .nav small { color: var(--mut); font-size: 13px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nav small.bad { color: var(--bad); font-weight: 600; }
+  .count { background: var(--bad); color: var(--card); border-radius: 14px; min-width: 28px; height: 28px; padding: 0 9px; display: grid; place-items: center; font-weight: 700; }
+  .top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .top button { border: 0; background: var(--soft); color: var(--ink); width: 40px; height: 40px; border-radius: 12px; font: 700 20px/1 system-ui; flex: none; }
+  .top h1 { font-size: 19px; line-height: 1.2; }
+  .tabs.low { margin-bottom: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips button { border: 0; border-radius: 12px; background: var(--soft); color: var(--ink); min-height: 38px; padding: 0 13px; font: inherit; font-size: 14px; font-weight: 600; }
+  .chips button[aria-pressed=true] { background: var(--bar); color: #fff; }
+  .day { color: var(--mut); font-size: 13px; font-weight: 600; padding: 4px 4px 0; }
+  .act { display: grid; grid-template-columns: 10px 1fr auto; gap: 2px 10px; padding: 11px 0; }
+  .act + .act { border-top: 1px solid var(--line); }
+  .act::before { content: ""; width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; background: #e0a100; }
+  .act.hard::before { background: var(--bad); }
+  .act b { font-weight: 650; } .act b + b { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .act span { grid-column: 2 / -1; color: var(--mut); font-size: 14px; overflow-wrap: anywhere; } .act span.why { color: var(--ink); }
+  .foot { color: var(--mut); font-size: 13px; text-align: center; }
   .good { color: var(--good); } .bad { color: var(--bad); }
   svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
   svg text { fill: var(--mut); font-size: 11px; }
@@ -82,8 +106,8 @@ function inflate(src) {
 }
 
 const TEXT = {
-  ru: { d: 'Сегодня', y: 'Вчера', w: '7 дней', m: 'Месяц', s: 'Смена', sum: 'сум', at: 'Данные на', revenue: 'Выручка', receipts: 'Чеков', average: 'Средний чек', profit: 'Прибыль', expense: 'Расходы', hours: 'По часам', days: 'По дням', tap: 'Нажмите на столбик', methods: 'Оплата', dishes: 'Что продаётся', people: 'Сотрудники', open: 'Сейчас открыто', none: 'Открытых чеков нет', bad: 'Подозрительные действия', cash: 'Наличные', expected: 'По программе', counted: 'В кассе', diff: 'Расхождение', same: 'Нет', empty: 'Продаж пока нет', emptyHint: 'Как только закроют первый чек, цифры появятся здесь.', no: 'Отчёт не открылся', noHint: 'Вернитесь в бот и нажмите «Сегодня» — придёт свежая кнопка.', ch: 'чек.', shift: 'Смена №', wd: ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'], k: 'тыс.', mln: 'млн' },
-  uz: { d: 'Bugun', y: 'Kecha', w: '7 kun', m: 'Oy', s: 'Smena', sum: 'so‘m', at: 'Ma’lumot vaqti', revenue: 'Tushum', receipts: 'Cheklar', average: 'O‘rtacha chek', profit: 'Foyda', expense: 'Xarajat', hours: 'Soatlar bo‘yicha', days: 'Kunlar bo‘yicha', tap: 'Ustunni bosing', methods: 'To‘lov', dishes: 'Nima sotilyapti', people: 'Xodimlar', open: 'Hozir ochiq', none: 'Ochiq chek yo‘q', bad: 'Shubhali amallar', cash: 'Naqd pul', expected: 'Dastur bo‘yicha', counted: 'Kassada', diff: 'Farq', same: 'Yo‘q', empty: 'Savdo hali yo‘q', emptyHint: 'Birinchi chek yopilishi bilan raqamlar shu yerda paydo bo‘ladi.', no: 'Hisobot ochilmadi', noHint: 'Botga qayting va «Bugun» tugmasini bosing — yangi tugma keladi.', ch: 'chek', shift: 'Smena №', wd: ['ya', 'du', 'se', 'ch', 'pa', 'ju', 'sh'], k: 'ming', mln: 'mln' },
+  ru: { d: 'Сегодня', y: 'Вчера', w: '7 дней', m: 'Месяц', sum: 'сум', at: 'Данные на', revenue: 'Выручка', receipts: 'Чеков', average: 'Средний чек', profit: 'Прибыль', expense: 'Расходы', hours: 'По часам', days: 'По дням', tap: 'Нажмите на столбик', methods: 'Оплата', menu: 'Меню', people: 'Сотрудники', stock: 'Склад', shifts: 'Смены', bad: 'Подозрительные действия', open: 'Сейчас открыто', none: 'Открытых чеков нет', cash: 'Наличные', expected: 'По программе', counted: 'В кассе', diff: 'Расхождение', same: 'Касса сошлась ✓', empty: 'Продаж пока нет', emptyHint: 'Как только закроют первый чек, цифры появятся здесь.', no: 'Отчёт не открылся', noHint: 'Вернитесь в бот и нажмите «Сводка» — придёт свежая кнопка.', ch: 'чек.', shift: 'Смена №', now: 'открыта сейчас', wd: ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'], back: 'Назад', week: 'за 7 дней', today: 'сегодня', calm: 'За 7 дней ничего подозрительного', all: 'Все', receipt: 'чек №', table: 'стол', more: (n) => 'И ещё ' + n + ' — в бэк-офисе, «Отчёты → Подозрительные»', low: 'Заканчивается', out: 'закончилось', enough: 'Всего хватает', day: 'хватит меньше чем на день', left: (n) => 'хватит примерно на ' + n + ' дн.', idle: 'не расходуется', value: 'Товара на складе на', noStock: 'Учёт остатков не ведётся', noStockHint: 'Он включается первым приходом товара.', stop: 'Сейчас на стопе', sells: 'Что продаётся', noShifts: 'Смен ещё не было', rest: (n) => 'И ещё позиций: ' + n },
+  uz: { d: 'Bugun', y: 'Kecha', w: '7 kun', m: 'Oy', sum: 'so‘m', at: 'Ma’lumot vaqti', revenue: 'Tushum', receipts: 'Cheklar', average: 'O‘rtacha chek', profit: 'Foyda', expense: 'Xarajat', hours: 'Soatlar bo‘yicha', days: 'Kunlar bo‘yicha', tap: 'Ustunni bosing', methods: 'To‘lov', menu: 'Menyu', people: 'Xodimlar', stock: 'Ombor', shifts: 'Smenalar', bad: 'Shubhali amallar', open: 'Hozir ochiq', none: 'Ochiq chek yo‘q', cash: 'Naqd pul', expected: 'Dastur bo‘yicha', counted: 'Kassada', diff: 'Farq', same: 'Kassa to‘g‘ri ✓', empty: 'Savdo hali yo‘q', emptyHint: 'Birinchi chek yopilishi bilan raqamlar shu yerda paydo bo‘ladi.', no: 'Hisobot ochilmadi', noHint: 'Botga qayting va «Umumiy» tugmasini bosing — yangi tugma keladi.', ch: 'chek', shift: 'Smena №', now: 'hozir ochiq', wd: ['ya', 'du', 'se', 'ch', 'pa', 'ju', 'sh'], back: 'Orqaga', week: '7 kunda', today: 'bugun', calm: '7 kun ichida shubhali amal yo‘q', all: 'Hammasi', receipt: 'chek №', table: 'stol', more: (n) => 'Yana ' + n + ' ta — bek-ofisda, «Hisobotlar → Shubhali»', low: 'Tugayapti', out: 'tugadi', enough: 'Hammasi yetarli', day: 'bir kunga ham yetmaydi', left: (n) => 'taxminan ' + n + ' kunga yetadi', idle: 'sarflanmayapti', value: 'Ombordagi mahsulot qiymati', noStock: 'Qoldiq hisobi yuritilmayapti', noStockHint: 'U birinchi kirimdan keyin yoqiladi.', stop: 'Hozir stopda', sells: 'Nima sotilyapti', noShifts: 'Smena hali bo‘lmagan', rest: (n) => 'Yana ' + n + ' ta mahsulot' },
 }
 // Всё, что пришло от кассы, вставляется только как текст.
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter((k) => k != null)); return e }
@@ -108,7 +132,7 @@ try {
   data = JSON.parse(new TextDecoder().decode(inflate(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)))))
 } catch {}
 
-if (!data || data.v !== 1 || !Array.isArray(data.p) || !data.p.length) {
+if (!data || data.v !== 2 || !Array.isArray(data.p) || !data.p.length) {
   const L = TEXT[(tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) === 'uz' ? 'uz' : 'ru']
   app.append(el('div', 'empty', el('b', '', L.no), L.noHint))
 } else {
@@ -118,12 +142,16 @@ if (!data || data.v !== 1 || !Array.isArray(data.p) || !data.p.length) {
   document.getElementById('venue').textContent = data.n
   document.getElementById('at').textContent = `${L.at} ${date(local(data.t))} ${clock(local(data.t))}`
   let shown = Math.max(0, data.p.findIndex((p) => p[0] === data.f))
+  /** Открытый раздел: home — сводка с категориями */
+  let page = ['bad', 'shifts', 'menu', 'stock', 'staff'].includes(data.f) ? data.f : 'home'
+  let who = -1
+  const time = (ago) => local(data.t - ago)
   const list = (title, rows) => rows.length ? el('section', 'card', el('h2', '', title), ...rows) : null
   const bars = (items, side) => { const top = Math.max(...items.map((x) => x.value), 1); return items.map((x) => { const i = el('i'); i.style.setProperty('--w', Math.max(2, Math.round((x.value / top) * 100)) + '%'); const name = el('span', '', x.name); if (x.small) name.append(' ', el('small', '', x.small)); return el('div', 'row', name, el('b', '', money(x.value) + (side || '')), i) }) }
 
   function chart(p) {
-    if (!p[11] || p[11][1].length < 2) return null
-    const [first, values] = p[11], byDay = p[0] === 'w' || p[0] === 'm', top = Math.max(...values, 1)
+    if (!p[10] || p[10][1].length < 2) return null
+    const [first, values] = p[10], byDay = p[0] === 'w' || p[0] === 'm', top = Math.max(...values, 1)
     const day = (i) => new Date(Date.parse(p[1]) + i * 86400000)
     const label = (i) => byDay ? (p[0] === 'w' ? L.wd[day(i).getUTCDay()] : String(day(i).getUTCDate())) : two((first + i) % 24)
     const full = (i) => byDay ? `${L.wd[day(i).getUTCDay()]}, ${date(day(i))}` : `${two((first + i) % 24)}:00–${two((first + i + 1) % 24)}:00`
@@ -143,31 +171,107 @@ if (!data || data.v !== 1 || !Array.isArray(data.p) || !data.p.length) {
     return el('section', 'card', el('h2', '', byDay ? L.days : L.hours), tip, s)
   }
 
-  function draw() {
-    const p = data.p[shown], [kind, from, to, revenue, receipts, profit, expense, bad, methods, dishes, people] = p
-    const word = (i) => String(data.w[i] || '—')
+  const word = (i) => String(data.w[i] || '—')
+  const go = (to) => { page = to; who = -1; draw(); scrollTo(0, 0); try { tg.HapticFeedback.selectionChanged() } catch {} }
+  const nothing = (title, hint) => el('div', 'empty', el('b', '', title), hint || '')
+  const line = (a, b, c) => el('div', 'row', el('span', '', a), el('b', c || '', b))
+  const qty = (n) => String(n).replace('.', ',')
+
+  function tabs(low) {
+    const box = el('div', 'tabs' + (low ? ' low' : '')); box.setAttribute('role', 'tablist')
+    data.p.forEach((x, i) => { const b = el('button', '', L[x[0]]); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', i === shown); b.onclick = () => { shown = i; draw(); try { tg.HapticFeedback.selectionChanged() } catch {} }; box.append(b) })
+    return box
+  }
+  function hero(p) {
+    const [, from, to, revenue, receipts, profit, expense] = p
     const tile = (name, value) => el('div', '', el('span', 'lab', name), el('b', '', value))
-    const hero = el('section', 'card hero')
-    if (data.s) hero.append(el('h2', '', `${L.shift}${data.s[0]} · ${date(local(data.s[1]))} ${clock(local(data.s[1]))} – ${clock(local(data.s[2]))}`))
-    else {
-      const tabs = el('div', 'tabs'); tabs.setAttribute('role', 'tablist')
-      data.p.forEach((x, i) => { const b = el('button', '', L[x[0]]); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', i === shown); b.onclick = () => { shown = i; draw(); try { tg.HapticFeedback.selectionChanged() } catch {} }; tabs.append(b) })
-      hero.append(tabs)
-    }
+    const box = el('section', 'card hero')
+    box.append(data.s ? el('h2', '', `${L.shift}${data.s[0]} · ${date(time(data.s[1]))} ${clock(time(data.s[1]))} – ${clock(time(data.s[2]))}`) : tabs())
     const span = from === to ? date(new Date(from)) : `${date(new Date(from))} – ${date(new Date(to))}`
-    hero.append(el('div', 'lab', data.s ? L.revenue : `${L.revenue} · ${span}`), el('div', 'big', money(revenue) + ' ', el('small', '', L.sum)))
-    hero.append(el('div', 'tiles', tile(L.receipts, money(receipts)), tile(L.average, money(receipts ? revenue / receipts : 0)), profit === null ? null : tile(L.profit, money(profit)), expense || profit !== null ? tile(L.expense, money(expense)) : null))
-    const parts = [hero]
-    if (data.s) {
-      const diff = data.s[4] - data.s[3], line = (a, b, c) => el('div', 'row', el('span', '', a), el('b', c || '', b))
-      parts.push(el('section', 'card', el('h2', '', L.cash), line(L.expected, money(data.s[3])), line(L.counted, money(data.s[4])), line(L.diff, diff ? (diff > 0 ? '+' : '') + money(diff) : L.same + ' ✓', diff ? 'bad' : 'good')))
+    box.append(el('div', 'lab', data.s ? L.revenue : `${L.revenue} · ${span}`), el('div', 'big', money(revenue) + ' ', el('small', '', L.sum)))
+    box.append(el('div', 'tiles', tile(L.receipts, money(receipts)), tile(L.average, money(receipts ? revenue / receipts : 0)), profit === null ? null : tile(L.profit, money(profit)), expense || profit !== null ? tile(L.expense, money(expense)) : null))
+    return box
+  }
+  const methods = (p) => list(L.methods, bars(p[7].map(([n, v]) => ({ name: word(n), value: v }))))
+  const dishes = (p) => list(L.sells, bars(p[8].map(([n, q, v]) => ({ name: word(n), small: '× ' + qty(q), value: v }))))
+  const people = (p) => list(L.people, bars(p[9].map(([n, c, v]) => ({ name: word(n), small: `${c} ${L.ch}`, value: v }))))
+
+  /** Что, кто, когда и на какую сумму — по дням, новые сверху. */
+  function acts(rows) {
+    const out = []
+    let last = '', box = null
+    for (const [ago, kind, by, receipt, table, amount, why, hard] of rows) {
+      const at = time(ago), day = `${L.wd[at.getUTCDay()]}, ${date(at)}`
+      if (day !== last) { out.push(el('div', 'day', day)); box = el('section', 'card'); out.push(box); last = day }
+      box.append(el('div', 'act' + (hard ? ' hard' : ''), el('b', '', word(kind)), el('b', '', amount ? money(amount) : ''), el('span', '', [clock(at), by >= 0 && word(by), receipt && L.receipt + receipt, table >= 0 && `${L.table} ${word(table)}`].filter(Boolean).join(' · ')), why >= 0 ? el('span', 'why', word(why)) : null))
     }
-    if (kind === 'd' && data.o) parts.push(el('section', 'card note', el('span', '', data.o[0] ? L.open : L.none), data.o[0] ? el('b', '', `${data.o[0]} ${L.ch} · ${money(data.o[1])} ${L.sum}`) : null))
-    if (bad) parts.push(el('section', 'card note', el('span', '', '⚠️ ' + L.bad), el('b', 'bad', String(bad))))
-    if (!receipts) parts.push(el('div', 'empty', el('b', '', L.empty), kind === 'd' ? L.emptyHint : ''))
-    else parts.push(chart(p), list(L.methods, bars(methods.map(([n, v]) => ({ name: word(n), value: v })))), list(L.dishes, bars(dishes.map(([n, q, v]) => ({ name: word(n), small: '× ' + String(q).replace('.', ','), value: v })))), list(L.people, bars(people.map(([n, c, v]) => ({ name: word(n), small: `${c} ${L.ch}`, value: v })))))
+    return out
+  }
+
+  const PAGES = {
+    home() {
+      const p = data.p[shown], parts = [hero(p)]
+      if (p[0] === 'd' && data.o) parts.push(el('section', 'card note', el('span', '', data.o[0] ? L.open : L.none), data.o[0] ? el('b', '', `${data.o[0]} ${L.ch} · ${money(data.o[1])} ${L.sum}`) : null))
+      const nav = el('nav', 'nav')
+      const tile = (to, icon, name, small, bad) => { const b = el('button', '', el('em', '', icon), el('b', '', name), el('small', bad ? 'bad' : '', small)); b.type = 'button'; b.onclick = () => go(to); nav.append(b); return b }
+      if (data.a) {
+        const b = el('button', 'wide', el('em', '', '⚠️'), el('div', '', el('b', '', L.bad), el('small', '', data.b[1] ? `${L.today}: ${data.b[0]} · ${L.week}: ${data.b[1]}` : L.calm)), data.b[1] ? el('span', 'count', String(data.b[1])) : null)
+        b.type = 'button'; b.onclick = () => go('bad'); nav.append(b)
+      }
+      if (data.h) { const s = data.h[0]; const d = s && s[2] >= 0 ? s[6] - s[5] : 0; tile('shifts', '🔒', L.shifts, !s ? L.noShifts : s[2] < 0 ? `№${s[0]} ${L.now}` : d ? `${L.diff}: ${d > 0 ? '+' : ''}${money(d)}` : L.same, d) }
+      if (data.q) tile('menu', '🍽', L.menu, data.q.length ? `${L.stop}: ${data.q.length}` : p[8].length ? word(p[8][0][0]) : L.empty)
+      if (data.k) tile('stock', '📦', L.stock, !data.kv[2] ? L.noStock : data.kv[1] ? `${L.low}: ${data.kv[1]}` : L.enough, data.kv[1])
+      if (data.q || data.f === 'staff') tile('staff', '👥', L.people, p[9].length ? word(p[9][0][0]) : L.empty)
+      if (nav.childNodes.length) parts.push(nav)
+      if (!p[4]) parts.push(nothing(L.empty, p[0] === 'd' ? L.emptyHint : ''))
+      else parts.push(chart(p), methods(p))
+      return parts
+    },
+    bad() {
+      if (!data.a || !data.a.length) return [nothing(L.calm + ' ✓')]
+      const by = new Map()
+      for (const a of data.a) by.set(a[2], (by.get(a[2]) || 0) + 1)
+      const chips = el('div', 'chips')
+      const chip = (id, name) => { const b = el('button', '', name); b.type = 'button'; b.setAttribute('aria-pressed', who === id); b.onclick = () => { who = id; draw() }; chips.append(b) }
+      chip(-1, `${L.all} ${data.a.length}`)
+      if (by.size > 1) for (const [id, n] of [...by].sort((x, y) => y[1] - x[1])) if (id >= 0) chip(id, `${word(id)} ${n}`)
+      return [by.size > 1 ? chips : null, ...acts(data.a.filter((a) => who < 0 || a[2] === who)), data.b[1] > data.a.length ? el('p', 'foot', L.more(data.b[1] - data.a.length)) : null]
+    },
+    shifts: () => !data.h || !data.h.length ? [nothing(L.noShifts)] : data.h.map(([number, opened, closed, revenue, receipts, expected, counted, by]) => {
+      const a = time(opened), b = time(closed), diff = counted - expected
+      return el('section', 'card', el('h2', '', `${L.shift}${number}`), el('p', 'lab', `${date(a)} ${clock(a)} – ${closed < 0 ? L.now : clock(b)} · ${word(by)}`), line(L.revenue, money(revenue)), line(L.receipts, String(receipts)),
+        ...(closed < 0 ? [] : [line(L.expected, money(expected)), line(L.counted, money(counted)), diff ? line(L.diff, (diff > 0 ? '+' : '') + money(diff), 'bad') : line(L.same, '', 'good')]))
+    }),
+    menu() {
+      const p = data.p[shown], stop = (data.q || []).map((i) => el('div', 'row', el('span', '', word(i))))
+      return [stop.length ? list('⛔️ ' + L.stop, stop) : null, tabs(true), p[8].length ? dishes(p) : nothing(L.empty)]
+    },
+    staff() { const p = data.p[shown]; return [tabs(true), p[9].length ? people(p) : nothing(L.empty)] },
+    stock() {
+      if (!data.k || !data.kv[2]) return [nothing(L.noStock, L.noStockHint)]
+      const row = ([name, left, unit, days]) => { const low = days >= 0 && days < 3; return el('div', 'row', el('span', '', word(name)), el('b', low ? 'bad' : '', `${qty(left)} ${word(unit)}`), el('small', '', days === 0 ? L.out : days < 0 ? L.idle : days < 1 ? L.day : L.left(Math.floor(days)))) }
+      const low = data.k.filter((x) => x[3] >= 0 && x[3] < 3), rest = data.k.filter((x) => !low.includes(x))
+      return [el('section', 'card note', el('span', '', L.value), el('b', '', `${money(data.kv[0])} ${L.sum}`)), low.length ? list('⚠️ ' + L.low, low.map(row)) : el('section', 'card', el('b', 'good', L.enough + ' ✓')), list(L.stock, rest.map(row)), data.kv[2] > data.k.length ? el('p', 'foot', L.rest(data.kv[2] - data.k.length)) : null]
+    },
+  }
+
+  function draw() {
+    if (data.s) {
+      // Отчёт одной смены — всё на одной странице.
+      const p = data.p[0], diff = data.s[4] - data.s[3]
+      app.replaceChildren(...[hero(p), el('section', 'card', el('h2', '', L.cash), line(L.expected, money(data.s[3])), line(L.counted, money(data.s[4])), diff ? line(L.diff, (diff > 0 ? '+' : '') + money(diff), 'bad') : line(L.same, '', 'good')), ...(data.a && data.a.length ? [el('h2', '', `⚠️ ${L.bad}: ${data.b[1]}`), ...acts(data.a)] : []), p[4] ? chart(p) : nothing(L.empty), methods(p), dishes(p), people(p)].filter(Boolean))
+      return
+    }
+    const parts = PAGES[page]()
+    if (page !== 'home') {
+      const back = el('button', '', '‹'); back.type = 'button'; back.setAttribute('aria-label', L.back); back.onclick = () => go('home')
+      const box = el('section', 'card hero'), top = el('div', 'top', back, el('h1', '', { bad: L.bad, shifts: L.shifts, menu: L.menu, stock: L.stock, staff: L.people }[page]))
+      top.style.marginBottom = 0; box.append(top); parts.unshift(box)
+    }
+    try { page === 'home' ? tg.BackButton.hide() : tg.BackButton.show() } catch {}
     app.replaceChildren(...parts.filter(Boolean))
   }
+  try { tg.BackButton.onClick(() => go('home')) } catch {}
   draw()
 }
 </script>

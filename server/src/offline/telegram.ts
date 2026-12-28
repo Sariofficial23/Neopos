@@ -61,9 +61,10 @@ const TEXT = {
     today: '📊 Bugun',
     yesterday: '📅 Kecha',
     month: '🗓 Shu oy',
-    menu: { today: 'Bugungi savdo', yesterday: 'Kechagi savdo', month: 'Shu oy savdosi' },
+    menu: { today: 'Bugungi savdo', yesterday: 'Kechagi savdo', month: 'Shu oy savdosi', bad: 'Shubhali amallar', shifts: 'Smena hisobotlari', menu: 'Nima sotilyapti', stock: 'Nima tugayapti', staff: 'Xodimlar savdosi' },
     linked: (v: string) => `✅ «${v}» ulandi.\n\nBot endi o‘zi yozadi: har bir savdo, smena yopilishi, shubhali amallar va kunlik hisobot. Hozirgi savdo — pastdagi tugmalar yoki «Hisobotlar» oynasi orqali.`,
     stranger: 'Bu bot — yopiq. Ulanish uchun NeoPos bek-ofisida «Internet va Telegram» bo‘limini oching va QR-kodni skanerlang.',
+    sections: { today: '📊 Umumiy', bad: '⚠️ Shubhali amallar', shifts: '🔒 Smenalar', menu: '🍽 Menyu', stock: '📦 Ombor', staff: '👥 Xodimlar' },
     hint: 'Pastdagi tugmalardan birini bosing.',
     day: (d: string) => `📊 ${d}`,
     monthTitle: (a: string, b: string) => `🗓 ${a} – ${b}`,
@@ -77,9 +78,10 @@ const TEXT = {
     today: '📊 Сегодня',
     yesterday: '📅 Вчера',
     month: '🗓 Этот месяц',
-    menu: { today: 'Продажи за сегодня', yesterday: 'Продажи за вчера', month: 'Продажи за этот месяц' },
+    menu: { today: 'Продажи за сегодня', yesterday: 'Продажи за вчера', month: 'Продажи за этот месяц', bad: 'Подозрительные действия', shifts: 'Отчёты по сменам', menu: 'Что продаётся', stock: 'Что заканчивается', staff: 'Продажи сотрудников' },
     linked: (v: string) => `✅ «${v}» подключено.\n\nТеперь бот сам пришлёт каждую продажу, закрытие смены, подозрительные действия и отчёт за день. Продажи прямо сейчас — кнопками внизу или в окне «Отчёты».`,
     stranger: 'Это закрытый бот. Чтобы подключиться, откройте в бэк-офисе NeoPos раздел «Интернет и Telegram» и отсканируйте QR-код.',
+    sections: { today: '📊 Сводка', bad: '⚠️ Подозрительные действия', shifts: '🔒 Смены', menu: '🍽 Меню', stock: '📦 Склад', staff: '👥 Сотрудники' },
     hint: 'Нажмите одну из кнопок внизу.',
     day: (d: string) => `📊 ${d}`,
     monthTitle: (a: string, b: string) => `🗓 ${a} – ${b}`,
@@ -91,13 +93,17 @@ const TEXT = {
   },
 } as const
 
+/** Разделы владельца, кроме сводки: кнопка в боте отвечает коротким текстом и открывает этот раздел в окне */
+const SECTIONS = ['bad', 'shifts', 'menu', 'stock', 'staff'] as const
+
 type Update = { update_id: number; message?: { chat: { id: number; type: string }; text?: string; from?: { first_name?: string; last_name?: string; language_code?: string } } }
 
 export function telegramOffline(app: FastifyInstance, db: DB) {
   const { requirePanel } = makeAuthGuards(db)
   const { platformSettings, telegramLinks, tenants, receipts, users } = schema
   const log = { info: (m: string) => app.log.info(m), warn: (m: string) => app.log.warn(m) }
-  const windowUrl = ownerApp(db)
+  const ownerWindow = ownerApp(db)
+  const windowUrl = ownerWindow.url
   const api = () => process.env.TELEGRAM_API_URL?.trim() || `https://${HOST}`
 
   let config: Config = EMPTY
@@ -215,7 +221,10 @@ export function telegramOffline(app: FastifyInstance, db: DB) {
       if (m.chat.type !== 'private') return
       const chatId = String(m.chat.id)
       const text = (m.text ?? '').trim()
-      const keyboard = (lang: Lang) => ({ keyboard: [[{ text: TEXT[lang].today }, { text: TEXT[lang].yesterday }], [{ text: TEXT[lang].month }]], resize_keyboard: true, is_persistent: true })
+      const keyboard = (lang: Lang) => {
+        const s = TEXT[lang].sections
+        return { keyboard: [[s.today, s.shifts], [s.bad], [s.menu, s.stock, s.staff]].map((row) => row.map((text) => ({ text }))), resize_keyboard: true, is_persistent: true }
+      }
       const reply = (body: string, lang?: Lang) => call('sendMessage', { chat_id: m.chat.id, text: body.slice(0, 4000), ...(lang ? { reply_markup: keyboard(lang) } : {}) })
 
       const code = /^\/start\s+(\S+)$/.exec(text)?.[1]
@@ -242,9 +251,12 @@ export function telegramOffline(app: FastifyInstance, db: DB) {
       const lang: Lang = link.lang === 'ru' ? 'ru' : 'uz'
       const L = TEXT[lang]
       const is = (what: 'today' | 'yesterday' | 'month') => text === TEXT.uz[what] || text === TEXT.ru[what] || text === '/' + what
+      const tenant = { id: link.tenantId, name: link.venue, settings: link.settings }
+      const section = SECTIONS.find((s) => text === TEXT.uz.sections[s] || text === TEXT.ru.sections[s] || text === '/' + s)
+      if (section) return void (await sendReport(tenant, lang, chatId, await ownerWindow.text(tenant, lang, section), { show: section }))
       const h = dayStartOf(link.settings)
       const today = businessDay(h)
-      const [from, to] = is('today') || text === '/report' ? [today, today] : is('yesterday') ? [businessDay(h, -1), businessDay(h, -1)] : is('month') ? [today.slice(0, 8) + '01', today] : []
+      const [from, to] = is('today') || text === '/report' || text === TEXT.uz.sections.today || text === TEXT.ru.sections.today ? [today, today] : is('yesterday') ? [businessDay(h, -1), businessDay(h, -1)] : is('month') ? [today.slice(0, 8) + '01', today] : []
       if (!from || !to || !reportApi.digest) return void (await reply(L.hint, lang))
       const d = await reportApi.digest(link.tenantId, from, to, lang)
       const parts = [`${from === to ? L.day(niceDay(from)) : L.monthTitle(niceDay(from), niceDay(to))}\n${link.venue}`, d.receipts ? d.text : L.empty]
@@ -255,7 +267,7 @@ export function telegramOffline(app: FastifyInstance, db: DB) {
           .where(and(eq(receipts.tenantId, link.tenantId), eq(receipts.status, 'open')))
         parts.push(o.n ? L.open(o.n, money(o.sum)) : L.noOpen)
       }
-      await sendReport({ id: link.tenantId, name: link.venue, settings: link.settings }, lang, chatId, parts.join('\n\n'), { show: is('month') ? 'm' : is('yesterday') ? 'y' : 'd' })
+      await sendReport(tenant, lang, chatId, parts.join('\n\n'), { show: is('month') ? 'm' : is('yesterday') ? 'y' : 'd' })
     }
 
     async function listen() {
@@ -275,7 +287,7 @@ export function telegramOffline(app: FastifyInstance, db: DB) {
           if (!named) {
             named = true
             for (const lang of ['uz', 'ru'] as const)
-              await call('setMyCommands', { ...(lang === 'ru' ? { language_code: 'ru' } : {}), commands: (['today', 'yesterday', 'month'] as const).map((c) => ({ command: c, description: TEXT[lang].menu[c] })) })
+              await call('setMyCommands', { ...(lang === 'ru' ? { language_code: 'ru' } : {}), commands: (['today', 'yesterday', 'month', ...SECTIONS] as const).map((c) => ({ command: c, description: TEXT[lang].menu[c] })) })
           }
           for (const u of res.result ?? []) {
             offset = u.update_id + 1

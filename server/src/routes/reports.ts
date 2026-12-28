@@ -246,7 +246,12 @@ export async function buildSummary(db: DB, tenantId: string, f: ReportFilter) {
 }
 
 /** Сводка за период для других частей сервера (Telegram-бот): появляется после подключения отчётов. */
-export const reportApi: { digest?: (tenantId: string, from: string, to: string, lang: 'uz' | 'ru') => Promise<{ text: string; receipts: number }> } = {}
+export type SuspiciousCase = { kind: string; at: Date; userName: string | null; receiptNumber: number | null; tableName: string | null; amount: number; weight: number; data: Record<string, unknown> }
+export const reportApi: {
+  digest?: (tenantId: string, from: string, to: string, lang: 'uz' | 'ru') => Promise<{ text: string; receipts: number }>
+  /** Подозрительные действия по времени, новые сверху. Вместе с отменой непустых чеков: владелец хочет видеть и её */
+  suspicious?: (tenantId: string, start: Date, end: Date) => Promise<SuspiciousCase[]>
+} = {}
 
 export function reportRoutes(app: FastifyInstance, db: DB) {
   const { requirePerm, requirePos } = makeAuthGuards(db)
@@ -604,6 +609,8 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
       byUser,
       cases: shown.slice(0, 1000).map((c) => ({ ...c, weight: WEIGHT[c.kind] })),
       totalCases: shown.length,
+      /** Отменённые чеки, в которых уже что-то было (быстрая отмена в балл сотрудника не идёт) */
+      cancels: cases.filter((c) => c.kind === 'cancel' && n(c.data.total) > 0 && n(c.data.minutes) < 2),
       // Сколько денег затронуто самыми опасными действиями — одной строкой для сводки.
       totals: {
         voidAfterBill: shown.filter((c) => c.kind === 'void_after_bill').reduce((a, c) => a + c.amount, 0),
@@ -616,7 +623,8 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
 
   app.get('/api/reports/suspicious', { preHandler: requirePerm('reports.view') }, async (req) => {
     const { start, end } = range(req.query, await dayStart(req.auth.tenantId))
-    return suspiciousFor(req.auth.tenantId, start, end)
+    const { cancels: _, ...report } = await suspiciousFor(req.auth.tenantId, start, end)
+    return report
   })
 
   // ───────────── ИИ-сводка ─────────────
@@ -661,6 +669,10 @@ export function reportRoutes(app: FastifyInstance, db: DB) {
     }
   }
 
+  reportApi.suspicious = async (tenantId, start, end) => {
+    const { cases, cancels } = await suspiciousFor(tenantId, start, end)
+    return [...cases, ...cancels.map((c) => ({ ...c, amount: Number(c.data.total), weight: 1 }))].sort((a, b) => b.at.getTime() - a.at.getTime())
+  }
   reportApi.digest = async (tenantId, from, to, lang) => {
     const facts = await summaryFacts(tenantId, { from, to }, lang)
     return { text: writeDigest(facts, lang), receipts: facts.totals.receipts }

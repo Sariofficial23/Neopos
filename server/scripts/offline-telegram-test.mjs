@@ -165,7 +165,7 @@ try {
   await got(901, 'закрытый бот')
   says(100, `/start ${code}`)
   const hello = await got(100, 'подключено')
-  ok('owner is linked and sees the buttons', hello?.keys?.length === 3, hello)
+  ok('owner is linked and sees the buttons', hello?.keys?.length === 6, hello)
   ok('owner is in the list by Telegram name', (await j('GET', '/offline/telegram', null, owner)).links?.map((l) => l.name).join() === 'Рустам')
   says(902, `/start ${code}`)
   ok('the code works once', !!(await got(902, 'закрытый бот')))
@@ -192,8 +192,8 @@ try {
   const w = windowOf(today.window)
   ok('report window: address, venue, first tab', today.window.startsWith('https://neopos-panel.vercel.app/owner/index.html#') && w.n === 'Кафе Проба' && w.l === 'ru' && w.f === 'd' && w.p.map((p) => p[0]).join('') === 'dywm', w)
   const day = w.p[0]
-  ok('report window: revenue, receipts, payment, dish, waiter', day[3] === total + total / 2 && day[4] === 2 && w.w[day[8][0][0]] === cash.name.ru && day[8][0][1] === day[3] && w.w[day[9][0][0]] === 'Плов' && day[9][0][1] === 3 && w.w[day[10][0][0]] === 'Владелец', day)
-  ok('report window: open receipts and hours', w.o[0] === 1 && day[11][1].reduce((a, x) => a + x, 0) === Math.round(day[3] / 1000), [w.o, day[11]])
+  ok('report window: revenue, receipts, payment, dish, waiter', day[3] === total + total / 2 && day[4] === 2 && w.w[day[7][0][0]] === cash.name.ru && day[7][0][1] === day[3] && w.w[day[8][0][0]] === 'Плов' && day[8][0][1] === 3 && w.w[day[9][0][0]] === 'Владелец', day)
+  ok('report window: open receipts and hours', w.o[0] === 1 && day[10][1].reduce((a, x) => a + x, 0) === Math.round(day[3] / 1000), [w.o, day[10]])
   console.log('      window address length', today.window.length)
   maxUrl = today.window.length - 60
   let from2 = sent.length
@@ -204,6 +204,57 @@ try {
   from2 = sent.length
   says(100, '📊 Сегодня')
   ok('no address fits: the report still comes as text', (await got(100, 'Сейчас открыто', from2))?.window === undefined)
+  maxUrl = 1e9
+  // ── Разделы: подозрительные действия, смены, меню, склад, сотрудники ──
+  const ask = async (button) => {
+    const at = sent.length
+    says(100, button)
+    const m = await until(() => sent.slice(at).find((x) => x.chat === '100' && x.window))
+    return { text: m?.text ?? '', w: m && windowOf(m.window) }
+  }
+  const calm = await ask('⚠️ Подозрительные действия')
+  ok('nothing suspicious yet', calm.text.includes('ничего подозрительного') && calm.w.f === 'bad' && calm.w.a.length === 0, calm.text)
+  const make = async (t) => {
+    const x = await j('POST', '/pos/receipts', { tableId: b.halls[0].tables[t].id, guests: 1 }, pos)
+    const id = x.receipt?.id ?? x.id
+    const full = await j('POST', `/pos/receipts/${id}/items`, { productId: dish, qty: 1000 }, pos)
+    return { id, item: (full.items ?? full.receipt?.items)?.[0], full }
+  }
+  const one = await make(0)
+  await j('DELETE', `/pos/receipts/${one.id}`, null, pos)
+  const two = await make(0)
+  await j('POST', `/pos/receipts/${two.id}/send`, {}, pos)
+  await j('POST', `/pos/receipts/${two.id}/bill`, {}, pos)
+  const voided = await j('POST', `/pos/receipts/${two.id}/items/${two.item?.id}/void`, { reasonId: b.reasons?.[0]?.id ?? b.voidReasons?.[0]?.id, reason: 'Гость передумал' }, pos)
+  if (voided.s !== 200) console.log('void', voided, Object.keys(b), two.full)
+  const bad = await ask('⚠️ Подозрительные действия')
+  const names = bad.w.a.map((a) => bad.w.w[a[1]])
+  ok('suspicious: cancelled receipt and dish removed after the bill', names.includes('Чек отменён') && names.includes('Удалено после счёта') && bad.w.b[0] === bad.w.a.length, [names, bad.w.b])
+  const v = bad.w.a.find((a) => bad.w.w[a[1]] === 'Удалено после счёта')
+  ok('suspicious: who, table, sum, dish', v && bad.w.w[v[2]] === 'Владелец' && v[3] > 0 && bad.w.w[v[4]] === table.name && v[5] > 0 && bad.w.w[v[6]].startsWith('Плов') && v[7] === 1, v)
+  ok('suspicious: the same as text', bad.text.includes('🔴 Удалено после счёта') && bad.text.includes('Владелец') && bad.text.includes('Плов'), bad.text)
+  const sh = await ask('🔒 Смены')
+  ok('shifts: the open one', sh.text.includes('Смена №1') && sh.text.includes('сейчас открыта') && sh.w.f === 'shifts' && sh.w.h[0][0] === 1 && sh.w.h[0][2] === -1 && sh.w.h[0][3] === day[3], sh)
+  const menu = await ask('🍽 Меню')
+  ok('menu: what sells', menu.text.includes('1. Плов × 3') && menu.w.f === 'menu' && Array.isArray(menu.w.q), menu.text)
+  const none = await ask('📦 Склад')
+  ok('stock: not kept yet', none.text.includes('не ведётся') && none.w.kv[2] === 0, none.text)
+  {
+    // Учёт остатков: мука, которой осталось на раз, и вода с запасом.
+    for (const [name, qty] of [['Мука', 2000], ['Вода', 500000]]) {
+      const p = await j('POST', '/ingredients', { name: { uz: name, ru: name }, unit: 'kg', cost: 5000 }, owner)
+      const c = await j('POST', '/stock-counts', { items: [{ productId: p.id, qty }] }, owner)
+      if (c.s !== 200) console.log('count', c)
+    }
+    const st = await ask('📦 Склад')
+    ok('stock: balances and value', st.w.kv[2] === 2 && st.w.kv[0] === 2510000 && st.text.includes('2 510 000'), [st.w.k, st.w.kv, st.text])
+  }
+  const staff = await ask('👥 Сотрудники')
+  ok('staff: who sold how much', staff.text.includes('• Владелец: ') && staff.w.f === 'staff', staff.text)
+  ok('sections by commands too', (await ask('/shifts')).w?.f === 'shifts' && (await ask('/bad')).w?.f === 'bad')
+  maxUrl = 330
+  const tight = await ask('⚠️ Подозрительные действия')
+  console.log('      sections address length', bad.w && sent.filter((m) => m.window).at(-2).window.length, '→', sent.at(-1).window?.length)
   maxUrl = 1e9
   says(100, '📅 Вчера')
   ok('«Вчера» without sales', !!(await got(100, 'Продаж пока нет', mark)))
@@ -285,7 +336,7 @@ try {
   const shiftReport = await got(100, 'Смена №1 закрыта', mark)
   ok('shift report: shortage and payments', shiftReport?.text.includes('Расхождение') && shiftReport.text.includes(`   ${cash.name.ru}: `), shiftReport?.text)
   const sw = shiftReport?.window && windowOf(shiftReport.window)
-  ok('shift report window: one shift with cash', sw?.p.length === 1 && sw.p[0][0] === 's' && sw.s[0] === 1 && sw.s[4] === 0 && sw.s[3] > 0 && sw.p[0][3] > 0, sw)
+  ok('shift report window: one shift with cash', sw?.p.length === 1 && sw.p[0][0] === 's' && sw.s[0] === 1 && sw.s[4] === 0 && sw.s[3] > 0 && sw.p[0][3] > 0 && Array.isArray(sw.a), sw)
 
   // ── Получатель остановил бот, другой бот, другой компьютер ──
   blockedChats.add('100')
