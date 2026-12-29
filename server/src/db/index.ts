@@ -28,6 +28,8 @@ export async function openDb(opts: { dir?: string; migrationsDir?: string } = {}
       // Внешние адреса облачных баз требуют SSL; для внутренних он не нужен.
       ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     })
+    // Облачная база засыпает без запросов и рвёт свободные соединения: без этого сервер бы падал.
+    pool.on('error', (err) => console.warn(`db: соединение закрыто — ${err.message}`))
     const db = drizzle(pool, { schema })
     await migrate(db, { migrationsFolder })
     return db as unknown as DB

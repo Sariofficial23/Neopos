@@ -7,6 +7,11 @@
       "permanent": false
     },
     {
+      "source": "/download-offline",
+      "destination": "https://github.com/Sariofficial23/Neopos/releases/download/offline-1.12.0/NeoPos-Offline-Setup.exe",
+      "permanent": false
+    },
+    {
       "source": "/panel",
       "destination": "https://neopos-panel.vercel.app",
       "permanent": false

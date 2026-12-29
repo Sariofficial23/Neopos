@@ -421,6 +421,12 @@ type NotifierOptions = {
 /** Что открыть в окне отчётов: сводку за сегодня, вчера или месяц, раздел или одну смену */
 export type ReportWindow = { show?: 'd' | 'y' | 'm' | 'bad' | 'shifts' | 'menu' | 'stock' | 'staff'; shift?: number }
 
+/** Появились ли изменения, о которых рассылка ещё не знает (после запуска — считаем, что да). */
+let changed = true
+export const telegramChanged = () => {
+  changed = true
+}
+
 /**
  * Последний наступивший срок ежедневного отчёта и день, за который он.
  * Срок в первой половине рабочего дня — отчёт за прошедший день, во второй — за текущий.
@@ -440,6 +446,10 @@ export function digestDue(at: string, dayStartHour: number, now = Date.now()) {
  * Один проход по журналу действий: рассылает то, о чём ещё не сообщали.
  * Отметка «сообщено» хранится в самой записи журнала, поэтому повторов нет ни после перезапуска,
  * ни когда главный терминал заведения присылает продажи с опозданием.
+ *
+ * В базу ходим, только если с прошлого раза что-то записали, и раз в час с 9 до 12 — за утренней
+ * сводкой. Бесплатная база Neon засыпает без запросов, а её часы работы в месяц ограничены:
+ * постоянный опрос израсходовал бы их за три недели.
  */
 export function createNotifier(db: DB, { call, log, sales = false, since, lookbackMs = 86_400_000, sendReport, digestAt }: NotifierOptions) {
   /** Отправка одному получателю. Если он остановил бота — отвязываем чат, чтобы не слать впустую. */
@@ -536,6 +546,8 @@ export function createNotifier(db: DB, { call, log, sales = false, since, lookba
         )
         .orderBy(asc(auditLog.createdAt))
         .limit(200)
+      // Прочитали не всё — продолжим в следующий проход.
+      if (rows.length === 200) changed = true
       let alerts = 0
       for (const { a, userName, number, tableName } of rows) {
         const d = a.data as Record<string, unknown>
@@ -627,13 +639,26 @@ export function startTelegramNotifier(db: DB, log: Log) {
   const tick = createNotifier(db, { call, log })
   let busy = false
   state.notifier = 'on'
+  let lastHour = -1
+  let failures = 0
+  let retryAt = 0
   setInterval(() => {
-    if (busy) return
+    if (busy || Date.now() < retryAt) return
+    const hour = new Date(Date.now() + TASHKENT).getUTCHours()
+    const morning = hour >= 9 && hour <= 12 && hour !== lastHour
+    if (!changed && !morning) return
+    lastHour = hour
+    changed = false
     busy = true
     tick()
-      .then(() => (state.notifier = 'on'))
+      .then(() => {
+        state.notifier = 'on'
+        failures = 0
+      })
       .catch((err) => {
-        // Сбой связи: отметки «сообщено» не ставились, попробуем в следующий раз.
+        // Сбой связи: отметки «сообщено» не ставились. Повторяем всё реже (до раза в час), чтобы не будить базу впустую.
+        changed = true
+        retryAt = Date.now() + Math.min(3600_000, every * 2 ** ++failures)
         state.notifier = `error: ${err instanceof Error ? err.message : 'error'}`
         log.warn(`telegram: рассылка не прошла — ${err instanceof Error ? err.message : 'ошибка'}`)
       })

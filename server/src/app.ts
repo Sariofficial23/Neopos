@@ -21,7 +21,7 @@ import { supplyRoutes } from './routes/supplies.js'
 import { syncRoutes } from './routes/sync.js'
 import { terminalRoutes } from './routes/terminals.js'
 import { subscriptionRoutes } from './routes/subscription.js'
-import { telegramRoutes } from './routes/telegram.js'
+import { telegramChanged, telegramRoutes } from './routes/telegram.js'
 import { telegramOffline } from './offline/telegram.js'
 import { paymentMethodRoutes } from './routes/payment-methods.js'
 import { financeRoutes } from './routes/finance.js'
@@ -68,6 +68,11 @@ export async function buildApp(db: DB, opts: AppOptions = {}) {
   })
 
   if (offline) clockGuard(app, db, opts.clock)
+  // Рассылка в Telegram смотрит в базу только после изменений (см. startTelegramNotifier).
+  if (!offline)
+    app.addHook('onResponse', async (req, reply) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && reply.statusCode < 400) telegramChanged()
+    })
 
   // commit — какая версия кода запущена (Render передаёт его сам); помогает понять, обновился ли сервер.
   app.get('/api/health', async () => ({ ok: true, commit: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? null }))
