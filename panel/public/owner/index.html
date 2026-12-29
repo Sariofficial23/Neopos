@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="robots" content="noindex" />
+<meta name="referrer" content="no-referrer" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://telegram.org; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+<title>NeoPos</title>
+<!-- Окно отчётов владельца. Цифры приходят от кассы в адресе после «#»: на этот сайт они не отправляются. -->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root { --bg: #f4f3fa; --card: #fff; --ink: #1b1433; --mut: #6b6685; --line: #e7e4f3; --bar: #5b45e0; --soft: #ebe8fc; --good: #15803d; --bad: #b42318; color-scheme: light; }
+  :root.dark { --bg: #15111f; --card: #1f1a2e; --ink: #f4f2ff; --mut: #a49fbd; --line: #2f2944; --bar: #8b7bf5; --soft: #2d2547; --good: #4ade80; --bad: #ff9d8f; color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+  main { max-width: 560px; margin: 0 auto; padding: 0 14px; display: grid; gap: 12px; }
+  header { background: linear-gradient(135deg, #5b45e0, #3e2bb8); color: #fff; padding: 18px 18px 74px; }
+  header > div { max-width: 560px; margin: 0 auto; display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  header b { font-size: 18px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header span { font-size: 13px; opacity: .85; white-space: nowrap; }
+  .hero { margin-top: -56px; }
+  .card { background: var(--card); border-radius: 18px; padding: 16px; box-shadow: 0 1px 2px rgb(27 20 51 / .06); }
+  .tabs { display: flex; gap: 4px; background: var(--soft); border-radius: 12px; padding: 4px; margin-bottom: 16px; }
+  .tabs button { flex: 1; min-width: 0; height: 38px; border: 0; border-radius: 9px; background: none; color: var(--mut); font: inherit; font-size: 14px; font-weight: 600; }
+  .tabs button[aria-selected=true] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgb(27 20 51 / .16); }
+  .lab { color: var(--mut); font-size: 13px; }
+  .big { font-size: 34px; font-weight: 750; letter-spacing: -.02em; line-height: 1.15; }
+  .big small { font-size: 17px; font-weight: 600; letter-spacing: 0; color: var(--mut); }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .tiles b { display: block; font-size: 18px; font-weight: 650; }
+  h2 { font-size: 15px; font-weight: 700; margin-bottom: 12px; }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 0; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row b { font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+  .row small { color: var(--mut); font-size: 13px; }
+  .row i { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
+  .row i::before { content: ""; display: block; height: 100%; width: var(--w); border-radius: 3px; background: var(--bar); }
+  .note { display: flex; justify-content: space-between; gap: 12px; }
+  .nav { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .nav button { background: var(--card); color: inherit; border: 0; border-radius: 18px; padding: 14px; text-align: left; font: inherit; box-shadow: 0 1px 2px rgb(27 20 51 / .06); min-width: 0; min-height: 92px; }
+  .nav button:active, .chips button:active { opacity: .7; }
+  .nav .wide { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; gap: 0 12px; align-items: center; min-height: 68px; }
+  .nav em { font-style: normal; font-size: 22px; line-height: 1.3; display: block; }
+  .nav b { display: block; font-weight: 700; }
+  .nav small { color: var(--mut); font-size: 13px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nav small.bad { color: var(--bad); font-weight: 600; }
+  .count { background: var(--bad); color: var(--card); border-radius: 14px; min-width: 28px; height: 28px; padding: 0 9px; display: grid; place-items: center; font-weight: 700; }
+  .top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .top button { border: 0; background: var(--soft); color: var(--ink); width: 40px; height: 40px; border-radius: 12px; font: 700 20px/1 system-ui; flex: none; }
+  .top h1 { font-size: 19px; line-height: 1.2; }
+  .tabs.low { margin-bottom: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips button { border: 0; border-radius: 12px; background: var(--soft); color: var(--ink); min-height: 38px; padding: 0 13px; font: inherit; font-size: 14px; font-weight: 600; }
+  .chips button[aria-pressed=true] { background: var(--bar); color: #fff; }
+  .day { color: var(--mut); font-size: 13px; font-weight: 600; padding: 4px 4px 0; }
+  .act { display: grid; grid-template-columns: 10px 1fr auto; gap: 2px 10px; padding: 11px 0; }
+  .act + .act { border-top: 1px solid var(--line); }
+  .act::before { content: ""; width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; background: #e0a100; }
+  .act.hard::before { background: var(--bad); }
+  .act b { font-weight: 650; } .act b + b { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .act span { grid-column: 2 / -1; color: var(--mut); font-size: 14px; overflow-wrap: anywhere; } .act span.why { color: var(--ink); }
+  .foot { color: var(--mut); font-size: 13px; text-align: center; }
+  .good { color: var(--good); } .bad { color: var(--bad); }
+  svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+  svg text { fill: var(--mut); font-size: 11px; }
+  svg .b { fill: var(--bar); } svg .dim .b { opacity: .35; } svg .dim .on { opacity: 1; }
+  .tip { min-height: 20px; font-size: 13px; color: var(--mut); margin: -6px 0 6px; }
+  .tip b { color: var(--ink); }
+  .empty { text-align: center; padding: 40px 20px; color: var(--mut); }
+  .empty b { display: block; color: var(--ink); font-size: 17px; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<header hidden><div><b id="venue"></b><span id="at"></span></div></header>
+<main id="app"></main>
+<script>
+'use strict'
+// Распаковка deflate (RFC 1951). Своя, потому что старые телефоны не умеют DecompressionStream.
+function inflate(src) {
+  let pos = 0, bit = 0
+  const out = []
+  const bits = (n) => { let v = 0; for (let i = 0; i < n; i++) { if (pos >= src.length) throw new Error('short'); v |= ((src[pos] >> bit) & 1) << i; if (++bit === 8) { bit = 0; pos++ } } return v }
+  const tree = (lens) => { const cnt = Array(16).fill(0), off = Array(16).fill(0), sym = []; for (const l of lens) cnt[l]++; cnt[0] = 0; for (let i = 1; i < 16; i++) off[i] = off[i - 1] + cnt[i - 1]; lens.forEach((l, s) => { if (l) sym[off[l]++] = s }); return { cnt, sym } }
+  const read = (t) => { let code = 0, first = 0, index = 0; for (let l = 1; l < 16; l++) { code |= bits(1); const c = t.cnt[l]; if (code - c < first) return t.sym[index + (code - first)]; index += c; first = (first + c) << 1; code <<= 1 } throw new Error('code') }
+  const LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258], LX = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+  const DB = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577], DX = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
+  for (let last = 0; !last; ) {
+    last = bits(1)
+    const type = bits(2)
+    if (type === 0) { if (bit) { bit = 0; pos++ } const n = src[pos] | (src[pos + 1] << 8); pos += 4; for (let i = 0; i < n; i++) out.push(src[pos++]); continue }
+    if (type === 3) throw new Error('type')
+    let lit, dist
+    if (type === 1) { lit = tree(Array.from({ length: 288 }, (_, i) => (i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8))); dist = tree(Array(30).fill(5)) }
+    else {
+      const nl = bits(5) + 257, nd = bits(5) + 1, nc = bits(4) + 4, cl = Array(19).fill(0)
+      for (let i = 0; i < nc; i++) cl[[16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15][i]] = bits(3)
+      const ct = tree(cl), lens = []
+      while (lens.length < nl + nd) { const s = read(ct); if (s < 16) lens.push(s); else { const v = s === 16 ? lens[lens.length - 1] : 0; for (let n = s === 16 ? 3 + bits(2) : s === 17 ? 3 + bits(3) : 11 + bits(7); n--; ) lens.push(v) } }
+      lit = tree(lens.slice(0, nl)); dist = tree(lens.slice(nl))
+    }
+    for (;;) { const s = read(lit); if (s === 256) break; if (s < 256) { out.push(s); continue } const n = LB[s - 257] + bits(LX[s - 257]), d = read(dist), back = DB[d] + bits(DX[d]); if (back > out.length || out.length > 200000) throw new Error('back'); for (let i = 0; i < n; i++) out.push(out[out.length - back]) }
+  }
+  return new Uint8Array(out)
+}
+
+const TEXT = {
+  ru: { d: 'Сегодня', y: 'Вчера', w: '7 дней', m: 'Месяц', sum: 'сум', at: 'Данные на', revenue: 'Выручка', receipts: 'Чеков', average: 'Средний чек', profit: 'Прибыль', expense: 'Расходы', hours: 'По часам', days: 'По дням', tap: 'Нажмите на столбик', methods: 'Оплата', menu: 'Меню', people: 'Сотрудники', stock: 'Склад', shifts: 'Смены', bad: 'Подозрительные действия', open: 'Сейчас открыто', none: 'Открытых чеков нет', cash: 'Наличные', expected: 'По программе', counted: 'В кассе', diff: 'Расхождение', same: 'Касса сошлась ✓', empty: 'Продаж пока нет', emptyHint: 'Как только закроют первый чек, цифры появятся здесь.', no: 'Отчёт не открылся', noHint: 'Вернитесь в бот и нажмите «Сводка» — придёт свежая кнопка.', ch: 'чек.', shift: 'Смена №', now: 'открыта сейчас', wd: ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'], back: 'Назад', week: 'за 7 дней', today: 'сегодня', calm: 'За 7 дней ничего подозрительного', all: 'Все', receipt: 'чек №', table: 'стол', more: (n) => 'И ещё ' + n + ' — в бэк-офисе, «Отчёты → Подозрительные»', low: 'Заканчивается', out: 'закончилось', enough: 'Всего хватает', day: 'хватит меньше чем на день', left: (n) => 'хватит примерно на ' + n + ' дн.', idle: 'не расходуется', value: 'Товара на складе на', noStock: 'Учёт остатков не ведётся', noStockHint: 'Он включается первым приходом товара.', stop: 'Сейчас на стопе', sells: 'Что продаётся', noShifts: 'Смен ещё не было', rest: (n) => 'И ещё позиций: ' + n },
+  uz: { d: 'Bugun', y: 'Kecha', w: '7 kun', m: 'Oy', sum: 'so‘m', at: 'Ma’lumot vaqti', revenue: 'Tushum', receipts: 'Cheklar', average: 'O‘rtacha chek', profit: 'Foyda', expense: 'Xarajat', hours: 'Soatlar bo‘yicha', days: 'Kunlar bo‘yicha', tap: 'Ustunni bosing', methods: 'To‘lov', menu: 'Menyu', people: 'Xodimlar', stock: 'Ombor', shifts: 'Smenalar', bad: 'Shubhali amallar', open: 'Hozir ochiq', none: 'Ochiq chek yo‘q', cash: 'Naqd pul', expected: 'Dastur bo‘yicha', counted: 'Kassada', diff: 'Farq', same: 'Kassa to‘g‘ri ✓', empty: 'Savdo hali yo‘q', emptyHint: 'Birinchi chek yopilishi bilan raqamlar shu yerda paydo bo‘ladi.', no: 'Hisobot ochilmadi', noHint: 'Botga qayting va «Umumiy» tugmasini bosing — yangi tugma keladi.', ch: 'chek', shift: 'Smena №', now: 'hozir ochiq', wd: ['ya', 'du', 'se', 'ch', 'pa', 'ju', 'sh'], back: 'Orqaga', week: '7 kunda', today: 'bugun', calm: '7 kun ichida shubhali amal yo‘q', all: 'Hammasi', receipt: 'chek №', table: 'stol', more: (n) => 'Yana ' + n + ' ta — bek-ofisda, «Hisobotlar → Shubhali»', low: 'Tugayapti', out: 'tugadi', enough: 'Hammasi yetarli', day: 'bir kunga ham yetmaydi', left: (n) => 'taxminan ' + n + ' kunga yetadi', idle: 'sarflanmayapti', value: 'Ombordagi mahsulot qiymati', noStock: 'Qoldiq hisobi yuritilmayapti', noStockHint: 'U birinchi kirimdan keyin yoqiladi.', stop: 'Hozir stopda', sells: 'Nima sotilyapti', noShifts: 'Smena hali bo‘lmagan', rest: (n) => 'Yana ' + n + ' ta mahsulot' },
+}
+// Всё, что пришло от кассы, вставляется только как текст.
+const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter((k) => k != null)); return e }
+const svg = (tag, attrs, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e }
+const money = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0').replace('-', '−')
+const local = (minutes) => new Date(minutes * 60000 + 5 * 3600000) // Ташкент
+const two = (n) => String(n).padStart(2, '0')
+const clock = (d) => two(d.getUTCHours()) + ':' + two(d.getUTCMinutes())
+const date = (d) => two(d.getUTCDate()) + '.' + two(d.getUTCMonth() + 1)
+
+const tg = window.Telegram && window.Telegram.WebApp
+try { tg && (tg.ready(), tg.expand()) } catch {}
+const theme = () => document.documentElement.classList.toggle('dark', tg && tg.platform && tg.platform !== 'unknown' ? tg.colorScheme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches)
+theme()
+try { tg && tg.onEvent('themeChanged', theme) } catch {}
+
+const app = document.getElementById('app')
+let data = null
+try {
+  // Telegram дописывает к адресу свои параметры: наши данные — до первого «?» или «&».
+  const raw = /^#([A-Za-z0-9_-]+)/.exec(location.hash)[1].replace(/-/g, '+').replace(/_/g, '/')
+  data = JSON.parse(new TextDecoder().decode(inflate(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)))))
+} catch {}
+
+if (!data || data.v !== 2 || !Array.isArray(data.p) || !data.p.length) {
+  const L = TEXT[(tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) === 'uz' ? 'uz' : 'ru']
+  app.append(el('div', 'empty', el('b', '', L.no), L.noHint))
+} else {
+  const L = TEXT[data.l] || TEXT.ru
+  document.documentElement.lang = data.l
+  document.querySelector('header').hidden = false
+  document.getElementById('venue').textContent = data.n
+  document.getElementById('at').textContent = `${L.at} ${date(local(data.t))} ${clock(local(data.t))}`
+  let shown = Math.max(0, data.p.findIndex((p) => p[0] === data.f))
+  /** Открытый раздел: home — сводка с категориями */
+  let page = ['bad', 'shifts', 'menu', 'stock', 'staff'].includes(data.f) ? data.f : 'home'
+  let who = -1
+  const time = (ago) => local(data.t - ago)
+  const list = (title, rows) => rows.length ? el('section', 'card', el('h2', '', title), ...rows) : null
+  const bars = (items, side) => { const top = Math.max(...items.map((x) => x.value), 1); return items.map((x) => { const i = el('i'); i.style.setProperty('--w', Math.max(2, Math.round((x.value / top) * 100)) + '%'); const name = el('span', '', x.name); if (x.small) name.append(' ', el('small', '', x.small)); return el('div', 'row', name, el('b', '', money(x.value) + (side || '')), i) }) }
+
+  function chart(p) {
+    if (!p[10] || p[10][1].length < 2) return null
+    const [first, values] = p[10], byDay = p[0] === 'w' || p[0] === 'm', top = Math.max(...values, 1)
+    const day = (i) => new Date(Date.parse(p[1]) + i * 86400000)
+    const label = (i) => byDay ? (p[0] === 'w' ? L.wd[day(i).getUTCDay()] : String(day(i).getUTCDate())) : two((first + i) % 24)
+    const full = (i) => byDay ? `${L.wd[day(i).getUTCDay()]}, ${date(day(i))}` : `${two((first + i) % 24)}:00–${two((first + i + 1) % 24)}:00`
+    const W = 330, H = 150, base = 128, step = W / values.length, w = Math.min(24, step - 2), each = Math.ceil(values.length / 8)
+    const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': byDay ? L.days : L.hours })
+    const tip = el('div', 'tip', L.tap)
+    s.append(svg('line', { x1: 0, x2: W, y1: base + .5, y2: base + .5, stroke: 'var(--line)' }))
+    values.forEach((v, i) => {
+      const g = svg('g', {}), x = i * step + (step - w) / 2, h = v ? Math.max(3, (v / top) * 112) : 0, r = Math.min(4, w / 2, h)
+      if (h) g.append(svg('path', { class: 'b', d: `M${x} ${base}V${base - h + r}q0 ${-r} ${r} ${-r}H${x + w - r}q${r} 0 ${r} ${r}V${base}z` }))
+      if (i % each === 0) g.append(svg('text', { x: i * step + step / 2, y: H - 6, 'text-anchor': 'middle' }, label(i)))
+      g.append(svg('rect', { x: i * step, y: 0, width: step, height: H, fill: 'transparent' }))
+      const pick = () => { s.classList.add('dim'); s.querySelectorAll('.on').forEach((e) => e.classList.remove('on')); const b = g.querySelector('.b'); if (b) b.classList.add('on'); tip.replaceChildren(full(i) + ' — ', el('b', '', `${money(v * 1000)} ${L.sum}`)) }
+      g.addEventListener('click', pick); g.addEventListener('pointerenter', pick)
+      s.append(g)
+    })
+    return el('section', 'card', el('h2', '', byDay ? L.days : L.hours), tip, s)
+  }
+
+  const word = (i) => String(data.w[i] || '—')
+  const go = (to) => { page = to; who = -1; draw(); scrollTo(0, 0); try { tg.HapticFeedback.selectionChanged() } catch {} }
+  const nothing = (title, hint) => el('div', 'empty', el('b', '', title), hint || '')
+  const line = (a, b, c) => el('div', 'row', el('span', '', a), el('b', c || '', b))
+  const qty = (n) => String(n).replace('.', ',')
+
+  function tabs(low) {
+    const box = el('div', 'tabs' + (low ? ' low' : '')); box.setAttribute('role', 'tablist')
+    data.p.forEach((x, i) => { const b = el('button', '', L[x[0]]); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', i === shown); b.onclick = () => { shown = i; draw(); try { tg.HapticFeedback.selectionChanged() } catch {} }; box.append(b) })
+    return box
+  }
+  function hero(p) {
+    const [, from, to, revenue, receipts, profit, expense] = p
+    const tile = (name, value) => el('div', '', el('span', 'lab', name), el('b', '', value))
+    const box = el('section', 'card hero')
+    box.append(data.s ? el('h2', '', `${L.shift}${data.s[0]} · ${date(time(data.s[1]))} ${clock(time(data.s[1]))} – ${clock(time(data.s[2]))}`) : tabs())
+    const span = from === to ? date(new Date(from)) : `${date(new Date(from))} – ${date(new Date(to))}`
+    box.append(el('div', 'lab', data.s ? L.revenue : `${L.revenue} · ${span}`), el('div', 'big', money(revenue) + ' ', el('small', '', L.sum)))
+    box.append(el('div', 'tiles', tile(L.receipts, money(receipts)), tile(L.average, money(receipts ? revenue / receipts : 0)), profit === null ? null : tile(L.profit, money(profit)), expense || profit !== null ? tile(L.expense, money(expense)) : null))
+    return box
+  }
+  const methods = (p) => list(L.methods, bars(p[7].map(([n, v]) => ({ name: word(n), value: v }))))
+  const dishes = (p) => list(L.sells, bars(p[8].map(([n, q, v]) => ({ name: word(n), small: '× ' + qty(q), value: v }))))
+  const people = (p) => list(L.people, bars(p[9].map(([n, c, v]) => ({ name: word(n), small: `${c} ${L.ch}`, value: v }))))
+
+  /** Что, кто, когда и на какую сумму — по дням, новые сверху. */
+  function acts(rows) {
+    const out = []
+    let last = '', box = null
+    for (const [ago, kind, by, receipt, table, amount, why, hard] of rows) {
+      const at = time(ago), day = `${L.wd[at.getUTCDay()]}, ${date(at)}`
+      if (day !== last) { out.push(el('div', 'day', day)); box = el('section', 'card'); out.push(box); last = day }
+      box.append(el('div', 'act' + (hard ? ' hard' : ''), el('b', '', word(kind)), el('b', '', amount ? money(amount) : ''), el('span', '', [clock(at), by >= 0 && word(by), receipt && L.receipt + receipt, table >= 0 && `${L.table} ${word(table)}`].filter(Boolean).join(' · ')), why >= 0 ? el('span', 'why', word(why)) : null))
+    }
+    return out
+  }
+
+  const PAGES = {
+    home() {
+      const p = data.p[shown], parts = [hero(p)]
+      if (p[0] === 'd' && data.o) parts.push(el('section', 'card note', el('span', '', data.o[0] ? L.open : L.none), data.o[0] ? el('b', '', `${data.o[0]} ${L.ch} · ${money(data.o[1])} ${L.sum}`) : null))
+      const nav = el('nav', 'nav')
+      const tile = (to, icon, name, small, bad) => { const b = el('button', '', el('em', '', icon), el('b', '', name), el('small', bad ? 'bad' : '', small)); b.type = 'button'; b.onclick = () => go(to); nav.append(b); return b }
+      if (data.a) {
+        const b = el('button', 'wide', el('em', '', '⚠️'), el('div', '', el('b', '', L.bad), el('small', '', data.b[1] ? `${L.today}: ${data.b[0]} · ${L.week}: ${data.b[1]}` : L.calm)), data.b[1] ? el('span', 'count', String(data.b[1])) : null)
+        b.type = 'button'; b.onclick = () => go('bad'); nav.append(b)
+      }
+      if (data.h) { const s = data.h[0]; const d = s && s[2] >= 0 ? s[6] - s[5] : 0; tile('shifts', '🔒', L.shifts, !s ? L.noShifts : s[2] < 0 ? `№${s[0]} ${L.now}` : d ? `${L.diff}: ${d > 0 ? '+' : ''}${money(d)}` : L.same, d) }
+      if (data.q) tile('menu', '🍽', L.menu, data.q.length ? `${L.stop}: ${data.q.length}` : p[8].length ? word(p[8][0][0]) : L.empty)
+      if (data.k) tile('stock', '📦', L.stock, !data.kv[2] ? L.noStock : data.kv[1] ? `${L.low}: ${data.kv[1]}` : L.enough, data.kv[1])
+      if (data.q || data.f === 'staff') tile('staff', '👥', L.people, p[9].length ? word(p[9][0][0]) : L.empty)
+      if (nav.childNodes.length) parts.push(nav)
+      if (!p[4]) parts.push(nothing(L.empty, p[0] === 'd' ? L.emptyHint : ''))
+      else parts.push(chart(p), methods(p))
+      return parts
+    },
+    bad() {
+      if (!data.a || !data.a.length) return [nothing(L.calm + ' ✓')]
+      const by = new Map()
+      for (const a of data.a) by.set(a[2], (by.get(a[2]) || 0) + 1)
+      const chips = el('div', 'chips')
+      const chip = (id, name) => { const b = el('button', '', name); b.type = 'button'; b.setAttribute('aria-pressed', who === id); b.onclick = () => { who = id; draw() }; chips.append(b) }
+      chip(-1, `${L.all} ${data.a.length}`)
+      if (by.size > 1) for (const [id, n] of [...by].sort((x, y) => y[1] - x[1])) if (id >= 0) chip(id, `${word(id)} ${n}`)
+      return [by.size > 1 ? chips : null, ...acts(data.a.filter((a) => who < 0 || a[2] === who)), data.b[1] > data.a.length ? el('p', 'foot', L.more(data.b[1] - data.a.length)) : null]
+    },
+    shifts: () => !data.h || !data.h.length ? [nothing(L.noShifts)] : data.h.map(([number, opened, closed, revenue, receipts, expected, counted, by]) => {
+      const a = time(opened), b = time(closed), diff = counted - expected
+      return el('section', 'card', el('h2', '', `${L.shift}${number}`), el('p', 'lab', `${date(a)} ${clock(a)} – ${closed < 0 ? L.now : clock(b)} · ${word(by)}`), line(L.revenue, money(revenue)), line(L.receipts, String(receipts)),
+        ...(closed < 0 ? [] : [line(L.expected, money(expected)), line(L.counted, money(counted)), diff ? line(L.diff, (diff > 0 ? '+' : '') + money(diff), 'bad') : line(L.same, '', 'good')]))
+    }),
+    menu() {
+      const p = data.p[shown], stop = (data.q || []).map((i) => el('div', 'row', el('span', '', word(i))))
+      return [stop.length ? list('⛔️ ' + L.stop, stop) : null, tabs(true), p[8].length ? dishes(p) : nothing(L.empty)]
+    },
+    staff() { const p = data.p[shown]; return [tabs(true), p[9].length ? people(p) : nothing(L.empty)] },
+    stock() {
+      if (!data.k || !data.kv[2]) return [nothing(L.noStock, L.noStockHint)]
+      const row = ([name, left, unit, days]) => { const low = days >= 0 && days < 3; return el('div', 'row', el('span', '', word(name)), el('b', low ? 'bad' : '', `${qty(left)} ${word(unit)}`), el('small', '', days === 0 ? L.out : days < 0 ? L.idle : days < 1 ? L.day : L.left(Math.floor(days)))) }
+      const low = data.k.filter((x) => x[3] >= 0 && x[3] < 3), rest = data.k.filter((x) => !low.includes(x))
+      return [el('section', 'card note', el('span', '', L.value), el('b', '', `${money(data.kv[0])} ${L.sum}`)), low.length ? list('⚠️ ' + L.low, low.map(row)) : el('section', 'card', el('b', 'good', L.enough + ' ✓')), list(L.stock, rest.map(row)), data.kv[2] > data.k.length ? el('p', 'foot', L.rest(data.kv[2] - data.k.length)) : null]
+    },
+  }
+
+  function draw() {
+    if (data.s) {
+      // Отчёт одной смены — всё на одной странице.
+      const p = data.p[0], diff = data.s[4] - data.s[3]
+      app.replaceChildren(...[hero(p), el('section', 'card', el('h2', '', L.cash), line(L.expected, money(data.s[3])), line(L.counted, money(data.s[4])), diff ? line(L.diff, (diff > 0 ? '+' : '') + money(diff), 'bad') : line(L.same, '', 'good')), ...(data.a && data.a.length ? [el('h2', '', `⚠️ ${L.bad}: ${data.b[1]}`), ...acts(data.a)] : []), p[4] ? chart(p) : nothing(L.empty), methods(p), dishes(p), people(p)].filter(Boolean))
+      return
+    }
+    const parts = PAGES[page]()
+    if (page !== 'home') {
+      const back = el('button', '', '‹'); back.type = 'button'; back.setAttribute('aria-label', L.back); back.onclick = () => go('home')
+      const box = el('section', 'card hero'), top = el('div', 'top', back, el('h1', '', { bad: L.bad, shifts: L.shifts, menu: L.menu, stock: L.stock, staff: L.people }[page]))
+      top.style.marginBottom = 0; box.append(top); parts.unshift(box)
+    }
+    try { page === 'home' ? tg.BackButton.hide() : tg.BackButton.show() } catch {}
+    app.replaceChildren(...parts.filter(Boolean))
+  }
+  try { tg.BackButton.onClick(() => go('home')) } catch {}
+  draw()
+}
+</script>
+</body>
+</html>
