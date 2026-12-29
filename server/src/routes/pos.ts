@@ -17,9 +17,8 @@ import { adjustStockForReceipt } from '../stock.js'
 import { assertCardNotNeeded, findByKey, staffKey } from '../staffKey.js'
 import { approve, billMinutes, shareOf, wasBilled } from './approval.js'
 import { askGuestsOf, autoLogoutOf, billAlertOf, blindCloseOf, dayStartOf, openingCheckOf } from './settings.js'
-import { numberBase } from './sync.js'
-import { isOffline } from '../edition.js'
-import { phoneRoutes } from '../offline/phones.js'
+import { isLocal, numberBase } from './sync.js'
+import { phoneRoutes } from './phones.js'
 import { listPrinters } from './finance.js'
 
 const idParam = z.object({ id: z.string().uuid() })
@@ -312,6 +311,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       dayStartHour: dayStartOf(tenant.settings),
       autoLogoutMinutes: autoLogoutOf(tenant.settings),
       askGuests: askGuestsOf(tenant.settings),
+      phones: !isLocal(),
       blindClose: !can(req, 'reports.view') && blindCloseOf(tenant.settings),
       departments: deps,
       user: req.auth,
@@ -1016,7 +1016,8 @@ export function posRoutes(app: FastifyInstance, db: DB) {
   }
 
   // Телефоны официантов работают через главную кассу — только в офлайн-версии.
-  if (isOffline()) phoneRoutes(app, db, { openReceipt, addItem, loadOpen, recalc, sendItems, billReceipt, fullReceipt })
+  // На главном терминале локальной сети телефонов нет: там свой сервер продаж, а телефоны подключены к облаку.
+  if (!isLocal()) phoneRoutes(app, db, { openReceipt, addItem, loadOpen, recalc, sendItems, billReceipt, fullReceipt })
 
   /**
    * Напечатать чек оплаченного счёта снова. Касса спрашивает разрешение здесь, поэтому печать всегда остаётся в истории.

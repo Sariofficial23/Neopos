@@ -1,4 +1,5 @@
 import type { Lang } from './api'
+import { OFFLINE } from './offline'
 
 const dict = {
   tagline: { uz: 'Kassa terminali', ru: 'Терминал продаж' },
@@ -427,26 +428,41 @@ const dict = {
   // Телефон официанта
   phones: { uz: 'Ofitsiant telefonlari', ru: 'Телефоны официантов' },
   phone: { uz: 'Telefon', ru: 'Телефон' },
-  phonesStep1: { uz: 'Telefonni muassasa Wi‑Fi tarmog‘iga ulang', ru: 'Подключите телефон к Wi‑Fi заведения' },
+  phonesStep1: OFFLINE
+    ? { uz: 'Telefonni muassasa Wi‑Fi tarmog‘iga ulang', ru: 'Подключите телефон к Wi‑Fi заведения' }
+    : { uz: 'Telefonda internetni yoqing', ru: 'Включите на телефоне интернет' },
   phonesStep2: { uz: 'Kamerani QR kodga tuting', ru: 'Наведите камеру на QR-код' },
   phonesStep3: { uz: 'Chiqqan havolani bosing', ru: 'Нажмите на ссылку, которая появится' },
   phonesAddress: { uz: 'Kamera o‘qimasa, brauzerda oching', ru: 'Если камера не читает, откройте в браузере' },
   phonesCode: { uz: 'va shu kodni kiriting', ru: 'и введите код' },
   phonesNet: { uz: 'Tarmoq', ru: 'Сеть' },
   phonesNoNet: { uz: 'Kompyuter tarmoqqa ulanmagan. Uni Wi‑Fi yoki kabelga ulang.', ru: 'Компьютер не подключён к сети. Подключите его к Wi‑Fi или кабелю.' },
+  phonesPrintHere: { uz: 'Telefondan kelgan buyurtmalarni shu kassada chop etish', ru: 'Печатать заказы с телефонов на этой кассе' },
+  phonesPrintApp: {
+    uz: 'Buyurtmalarni Windows uchun NeoPos Kassa dasturi chop etadi. U ochiq turishi kerak.',
+    ru: 'Заказы с телефонов печатает программа NeoPos Kassa для Windows. Она должна быть открыта.',
+  },
   phonesList: { uz: 'Ulangan telefonlar', ru: 'Подключённые телефоны' },
   phonesOff: { uz: 'Uzish', ru: 'Отключить' },
   phoneOnline: { uz: 'ulangan', ru: 'на связи' },
   phoneOffline: { uz: 'ulanmagan', ru: 'не на связи' },
   phonesOffSure: { uz: 'Aniq uzilsinmi?', ru: 'Точно отключить?' },
+  'err.phones_local_net': {
+    uz: 'Kassa lokal tarmoq rejimida ishlayapti. Telefonlar uchun uni internet rejimiga o‘tkazing.',
+    ru: 'Касса работает в режиме локальной сети. Для телефонов переключите её на интернет.',
+  },
   'err.phone_code_old': { uz: 'Kod eskirgan. Kassadagi yangi kodni oling.', ru: 'Код устарел. Возьмите новый на экране кассы.' },
   'err.bad_product': { uz: 'Bu taom menyuda yo‘q', ru: 'Этого блюда больше нет в меню' },
   'ph.app': { uz: 'NeoPos Ofitsiant', ru: 'NeoPos Официант' },
   'ph.joinTitle': { uz: 'Telefonni kassaga ulang', ru: 'Подключите телефон к кассе' },
   'ph.joinHint': { uz: 'Kassada: ☰ → «Ofitsiant telefonlari». Kamerani QR kodga tuting yoki kodni kiriting.', ru: 'На кассе: ☰ → «Телефоны официантов». Наведите камеру на QR-код или введите код.' },
   'ph.erase': { uz: 'O‘chirish', ru: 'Стереть' },
-  'ph.offline': { uz: 'Kassa bilan aloqa yo‘q. Wi‑Fi ni tekshiring.', ru: 'Нет связи с кассой. Проверьте Wi‑Fi.' },
-  'ph.offlineHint': { uz: 'Telefon muassasa Wi‑Fi tarmog‘ida, bosh kompyuter esa yoqilgan bo‘lishi kerak.', ru: 'Телефон должен быть в Wi‑Fi заведения, а главный компьютер — включён.' },
+  'ph.offline': OFFLINE
+    ? { uz: 'Kassa bilan aloqa yo‘q. Wi‑Fi ni tekshiring.', ru: 'Нет связи с кассой. Проверьте Wi‑Fi.' }
+    : { uz: 'Aloqa yo‘q. Telefondagi internetni tekshiring.', ru: 'Нет связи. Проверьте интернет на телефоне.' },
+  'ph.offlineHint': OFFLINE
+    ? { uz: 'Telefon muassasa Wi‑Fi tarmog‘ida, bosh kompyuter esa yoqilgan bo‘lishi kerak.', ru: 'Телефон должен быть в Wi‑Fi заведения, а главный компьютер — включён.' }
+    : { uz: 'Wi‑Fi yoki mobil internetni yoqib, qayta urinib ko‘ring.', ru: 'Включите Wi‑Fi или мобильный интернет и попробуйте ещё раз.' },
   'ph.shiftHint': { uz: 'Smenani kassada ochishadi. Ochilgach, bu yerda stollar chiqadi.', ru: 'Смену открывают на кассе. После этого здесь появятся столы.' },
   'ph.check': { uz: 'Tekshirish', ru: 'Проверить' },
   'ph.kept': { uz: 'Kassa javob bermadi. Buyurtma telefonda saqlandi, qayta yuboring.', ru: 'Касса не ответила. Заказ сохранён в телефоне, отправьте ещё раз.' },
@@ -471,7 +487,9 @@ const dict = {
   'ph.stopped': { uz: 'Tugagan', ru: 'Закончилось' },
   'ph.billName': { uz: 'Mehmon hisobi', ru: 'Счёт гостю' },
   'ph.kitchen': { uz: 'Oshxona', ru: 'Кухня' },
-  'ph.kassaOff': { uz: 'Kassa hali chop etmayapti. Bosh kompyuterda NeoPos ochiqligini tekshiring.', ru: 'Касса пока не печатает. Проверьте, что на главном компьютере открыта программа NeoPos.' },
+  'ph.kassaOff': OFFLINE
+    ? { uz: 'Kassa hali chop etmayapti. Bosh kompyuterda NeoPos ochiqligini tekshiring.', ru: 'Касса пока не печатает. Проверьте, что на главном компьютере открыта программа NeoPos.' }
+    : { uz: 'Kassa hali chop etmayapti. Kassadagi NeoPos dasturi ochiqligini tekshiring.', ru: 'Касса пока не печатает. Проверьте, что на кассе открыта программа NeoPos.' },
   'ph.printingHint': { uz: 'Buyurtma kassada ko‘rinadi, cheklar chop etilmoqda', ru: 'Заказ виден на кассе, чеки печатаются' },
   'ph.noSlips': { uz: 'Buyurtma kassada ko‘rinadi', ru: 'Заказ виден на кассе' },
   'ph.billDone': { uz: 'Hisob kassa printeridan chiqdi', ru: 'Счёт вышел на принтере кассы' },

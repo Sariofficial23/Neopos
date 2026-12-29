@@ -3,7 +3,9 @@ import { api } from './api'
 import { useApp } from './app'
 import { Dialog } from './Dialogs'
 import { useNetState } from './LocalNet'
-import { ON_MAIN } from './offline'
+import { OFFLINE, ON_MAIN } from './offline'
+import { desktop } from './print'
+import { printsPhones, setPrintsPhones } from './PrintAgent'
 import { qrMatrix } from './qr'
 
 type PhoneRow = { id: string; name: string; online: boolean }
@@ -29,6 +31,7 @@ export function PhonesDialog({ onClose }: { onClose: () => void }) {
   const [host, setHost] = useState('')
   /** Телефон, который просят отключить: второе нажатие подтверждает */
   const [asked, setAsked] = useState('')
+  const [printHere, setPrintHere] = useState(printsPhones)
 
   const load = useCallback(() => api<PhoneRow[]>('/pos/phones').then(setPhones), [])
   useEffect(() => {
@@ -54,7 +57,7 @@ export function PhonesDialog({ onClose }: { onClose: () => void }) {
   // На главном компьютере может быть несколько сетей: телефон должен быть в той же, что и касса.
   const hosts = ON_MAIN ? (net?.addresses ?? []).filter((a) => !a.startsWith('169.254.')) : [window.location.hostname]
   const at = hosts.includes(host) ? host : hosts[0]
-  const address = `${at}:${window.location.port}/phone`
+  const address = OFFLINE ? `${at}:${window.location.port}/phone` : `${window.location.host}/phone`
 
   const remove = async (id: string) => {
     if (asked !== id) return setAsked(id)
@@ -73,7 +76,7 @@ export function PhonesDialog({ onClose }: { onClose: () => void }) {
       ) : (
         code && (
           <div className="phones-join">
-            <Qr text={`http://${address}#${code}`} />
+            <Qr text={`${window.location.protocol}//${address}#${code}`} />
             <ol>
               <li>{t('phonesStep1')}</li>
               <li>{t('phonesStep2')}</li>
@@ -89,6 +92,26 @@ export function PhonesDialog({ onClose }: { onClose: () => void }) {
                 <b className="num">{code}</b>
               </div>
             </div>
+            {!OFFLINE &&
+              (desktop ? (
+                <label className="switch-row" style={{ gridColumn: '1 / -1' }}>
+                  <span>{t('phonesPrintHere')}</span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    className="switch"
+                    checked={printHere}
+                    onChange={(e) => {
+                      setPrintHere(e.target.checked)
+                      setPrintsPhones(e.target.checked)
+                    }}
+                  />
+                </label>
+              ) : (
+                <div className="muted" style={{ gridColumn: '1 / -1' }}>
+                  {t('phonesPrintApp')}
+                </div>
+              ))}
             {hosts.length > 1 && (
               <label className="field">
                 <span>{t('phonesNet')}</span>

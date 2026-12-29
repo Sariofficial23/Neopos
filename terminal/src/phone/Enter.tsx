@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { device } from '../api'
+import { OFFLINE } from '../offline'
 import { Head, Pad, type T } from './parts'
 import { call, codeOf } from './store'
 
-const CODE_LEN = 6
+/** Через интернет код длиннее (server/src/routes/phones.ts) */
+const CODE_LEN = OFFLINE ? 6 : 8
 const PIN_LEN = 4
 /** Код из QR: адрес вида /phone#123456 */
-const linkCode = () => /^#(\d{6})$/.exec(window.location.hash)?.[1] ?? ''
+const linkCode = () => /^#(\d+)$/.exec(window.location.hash)?.[1] ?? ''
 
 /** Первый запуск: телефон получает доступ к кассе по коду из QR (или набранному руками). */
 export function Join({ t, tErr, onDone }: { t: T; tErr: (c: string) => string; onDone: () => void }) {

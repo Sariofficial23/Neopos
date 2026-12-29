@@ -127,6 +127,8 @@ export type Boot = {
   askGuests?: boolean
   /** Смену закрывают вслепую: этому сотруднику выручку и ожидаемую сумму не показываем */
   blindClose?: boolean
+  /** К этому серверу можно подключать телефоны официантов */
+  phones?: boolean
   user: { userId: string; name: string; lang: Lang; role: { name: string; permissions: string[] } }
   shift: Shift | null
   categories: { id: string; name: L10n; color: string | null; image?: string | null }[]

@@ -5,10 +5,11 @@ import { z } from 'zod'
 import { checkThrottle, clearThrottle, HttpError, makeAuthGuards, noteFailure } from '../auth.js'
 import { schema, type DB } from '../db/index.js'
 import type { PrintPart } from '../db/schema.js'
-import { brandImages } from '../routes/brand.js'
-import { listPrinters } from '../routes/finance.js'
-import { printSettings } from '../routes/pos.js'
-import { askGuestsOf } from '../routes/settings.js'
+import { isOffline } from '../edition.js'
+import { brandImages } from './brand.js'
+import { listPrinters } from './finance.js'
+import { printSettings } from './pos.js'
+import { askGuestsOf } from './settings.js'
 
 const { branches, departments, printJobs, saleTypes, tenants, terminals } = schema
 
@@ -36,14 +37,37 @@ const STALE_MS = 30 * 60_000
 /** Сколько касса ждёт новый заказ в одном запросе. */
 const WAIT_MS = 20_000
 const KEEP_MS = 3 * 86_400_000
+/** Главный терминал обменивался с облаком не позже этого — заведение работает через локальную сеть. */
+const LOCAL_MS = 5 * 60_000
 
 const uuid = z.string().uuid()
 const idParam = z.object({ id: uuid })
 
-/** Телефоны официантов: подключение по QR, заказ одним запросом и печать через главную кассу. */
+/**
+ * Телефоны официантов: подключение по QR, заказ одним запросом и печать через кассу.
+ * Без интернета телефон работает с главным компьютером по Wi‑Fi, а печатает только он. Через интернет —
+ * с облаком, а печатает касса в приложении для Windows (одна на заведение).
+ */
 export function phoneRoutes<R extends Receipt>(app: FastifyInstance, db: DB, pos: Pos<R>) {
   const { requirePos } = makeAuthGuards(db)
   const staff = { preHandler: requirePos }
+  const cloud = !isOffline()
+  /** Облако открыто всем, а не одной сети: код длиннее, чтобы его нельзя было подобрать за десять минут. */
+  const codeLength = cloud ? 8 : 6
+
+  /**
+   * Заведение продаёт через свой главный терминал (локальная сеть): чеки ведёт он, облако их только получает.
+   * Заказ, принятый облаком, на кассе не появился бы — честно отказываем.
+   */
+  async function assertCloudSells(conn: Tx | DB, tenantId: string) {
+    if (!cloud) return
+    const [t] = await conn
+      .select({ id: terminals.id })
+      .from(terminals)
+      .where(and(eq(terminals.tenantId, tenantId), gt(terminals.syncAt, new Date(Date.now() - LOCAL_MS))))
+      .limit(1)
+    if (t) throw new HttpError(409, 'phones_local_net')
+  }
 
   // ───────────── Подключение телефона ─────────────
 
@@ -56,11 +80,12 @@ export function phoneRoutes<R extends Receipt>(app: FastifyInstance, db: DB, pos
 
   app.post('/api/pos/phones/invite', staff, async (req) => {
     manager(req)
+    await assertCloudSells(db, req.auth.tenantId)
     const now = Date.now()
     for (const [code, i] of invites) if (i.until < now) invites.delete(code)
-    // Шесть цифр: код можно и набрать руками. От перебора защищает пауза после пяти ошибок.
+    // Только цифры: код можно и набрать руками. От перебора защищает пауза после пяти ошибок.
     let code = ''
-    do code = String(randomInt(1_000_000)).padStart(6, '0')
+    do code = String(randomInt(10 ** codeLength)).padStart(codeLength, '0')
     while (invites.has(code))
     invites.set(code, { tenantId: req.auth.tenantId, until: now + INVITE_MS })
     return { code, seconds: INVITE_MS / 1000 }
@@ -158,9 +183,10 @@ export function phoneRoutes<R extends Receipt>(app: FastifyInstance, db: DB, pos
     const res = await db.transaction(async (tx) => {
       const old = await findJob(tx, req, id)
       if (old) return { receipt: await pos.fullReceipt(tx, req.auth.tenantId, old.receiptId), job: old }
+      await assertCloudSells(tx, req.auth.tenantId)
       return run(tx)
     })
-    wake()
+    wake(req.auth.tenantId)
     return { receipt: res.receipt, job: view(res.job) }
   }
 
@@ -213,16 +239,30 @@ export function phoneRoutes<R extends Receipt>(app: FastifyInstance, db: DB, pos
       const [next] = await tx.update(printJobs).set({ parts, state: 'pending', queuedAt: new Date(), claimedAt: null }).where(eq(printJobs.id, id)).returning()
       return next
     })
-    wake()
+    wake(req.auth.tenantId)
     return view(job)
   })
 
-  // ───────────── Печать: главная касса ждёт заказы ─────────────
-  // Адреса /api/print/* открыты только самому главному компьютеру (MAIN_ONLY в app.ts).
+  // ───────────── Печать: касса ждёт заказы ─────────────
+  // Без интернета адреса /api/print/* открыты только самому главному компьютеру (MAIN_ONLY в app.ts).
+  // В облаке их может спросить любая касса заведения, но не телефон.
 
-  const waiting = new Set<() => void>()
-  const wake = () => {
-    for (const fn of [...waiting]) fn()
+  type Waiter = { tenantId: string; wake: () => void }
+  const waiting = new Set<Waiter>()
+  const wake = (tenantId?: string) => {
+    for (const w of [...waiting]) if (!tenantId || w.tenantId === tenantId) w.wake()
+  }
+  /**
+   * Касс может быть несколько, а принтеры настроены на одной. Заказы берёт та, что взялась за печать первой;
+   * пока она на связи, остальные ждут, а если её закрыли — заказ возьмёт следующая.
+   */
+  const printers = new Map<string, { terminalId: string; seen: number }>()
+  const PRINTER_MS = WAIT_MS + 10_000
+  function mayPrint(tenantId: string, terminalId: string) {
+    const p = printers.get(tenantId)
+    if (p && p.terminalId !== terminalId && Date.now() - p.seen < PRINTER_MS) return false
+    printers.set(tenantId, { terminalId, seen: Date.now() })
+    return true
   }
   let closing = false
   // Иначе сервер при выходе ждал бы, пока касса дождётся ответа.
@@ -231,14 +271,22 @@ export function phoneRoutes<R extends Receipt>(app: FastifyInstance, db: DB, pos
     wake()
   })
 
-  function deviceTenant(req: FastifyRequest) {
+  async function kassaOf(req: FastifyRequest) {
+    let d: { kind?: string; tid: string; did?: string } | null = null
     try {
-      const d = app.jwt.verify<{ kind?: string; tid: string; did?: string }>(String(req.headers.authorization ?? '').replace(/^Bearer /, ''))
-      if (d.kind === 'device' && d.did) return d.tid
+      d = app.jwt.verify(String(req.headers.authorization ?? '').replace(/^Bearer /, ''))
     } catch {
       /* ниже */
     }
-    throw new HttpError(401, 'device_not_activated')
+    if (d?.kind !== 'device' || !d.did) throw new HttpError(401, 'device_not_activated')
+    const [t] = await db
+      .select({ active: terminals.active, kind: terminals.kind, blocked: tenants.blocked })
+      .from(terminals)
+      .innerJoin(tenants, eq(tenants.id, terminals.tenantId))
+      .where(and(eq(terminals.id, d.did), eq(terminals.tenantId, d.tid)))
+    if (!t?.active) throw new HttpError(401, 'device_not_activated')
+    if (t.kind !== 'kassa' || t.blocked) throw new HttpError(403, 'forbidden')
+    return { tenantId: d.tid, terminalId: d.did }
   }
 
   const claim = (tenantId: string) =>
@@ -248,13 +296,14 @@ export function phoneRoutes<R extends Receipt>(app: FastifyInstance, db: DB, pos
       .where(and(eq(printJobs.tenantId, tenantId), eq(printJobs.state, 'pending'), gt(printJobs.queuedAt, new Date(Date.now() - STALE_MS))))
       .returning()
 
-  app.get('/api/print/next', async (req) => {
-    const tenantId = deviceTenant(req)
+  app.get('/api/print/next', async (req, reply) => {
+    const { tenantId, terminalId } = await kassaOf(req)
     let gone = false
-    let stop = () => {}
-    req.raw.socket.once('close', () => {
+    const me: Waiter = { tenantId, wake: () => {} }
+    // Ответ, а не соединение: через прокси хостинга одно соединение служит многим запросам.
+    reply.raw.once('close', () => {
       gone = true
-      stop()
+      me.wake()
     })
     const until = Date.now() + WAIT_MS
     let jobs: Job[] = []
@@ -262,14 +311,14 @@ export function phoneRoutes<R extends Receipt>(app: FastifyInstance, db: DB, pos
       // Сначала подписываемся, потом смотрим в базу: заказ между этими шагами не потеряется.
       let timer: NodeJS.Timeout | undefined
       const signal = new Promise<void>((resolve) => {
-        stop = resolve
-        waiting.add(resolve)
+        me.wake = resolve
+        waiting.add(me)
         timer = setTimeout(resolve, Math.max(0, until - Date.now()))
       })
-      jobs = await claim(tenantId)
+      if (mayPrint(tenantId, terminalId)) jobs = await claim(tenantId)
       if (!jobs.length && Date.now() < until) await signal
       clearTimeout(timer)
-      waiting.delete(stop)
+      waiting.delete(me)
       if (jobs.length || Date.now() >= until) break
     }
     if (!jobs.length) return { jobs: [] }
@@ -304,7 +353,7 @@ export function phoneRoutes<R extends Receipt>(app: FastifyInstance, db: DB, pos
 
   /** Касса отвечает по каждому отделу: null — напечатано, иначе текст ошибки. */
   app.post('/api/print/:id', async (req) => {
-    const tenantId = deviceTenant(req)
+    const { tenantId } = await kassaOf(req)
     const { id } = idParam.parse(req.params)
     const { parts } = z.object({ parts: z.array(z.object({ key: z.string().max(64), error: z.string().max(500).nullable() })).max(100) }).parse(req.body)
     await db.transaction(async (tx) => {

@@ -7,7 +7,7 @@ import { ClientsDialog } from './Clients'
 import { DevicesDialog } from './Devices'
 import { LocalNetDialog } from './LocalNet'
 import { Dialog, ShiftDialog } from './Dialogs'
-import { OFFLINE, ON_MAIN } from './offline'
+import { ON_MAIN } from './offline'
 import { PhonesDialog } from './Phones'
 import { ReceiptsScreen } from './Receipts'
 import { ReportDialog } from './Report'
@@ -113,7 +113,7 @@ export function ControlPanel({ onBack, onOpenReceipt }: { onBack: () => void; on
           {(cashier || can('receipt.see_all')) && <Tile icon="archive" tone="#ff9f0a" label={t('cpArchive')} onClick={() => setPanel('archive')} />}
           {can('staff.edit') && <Tile icon="staff" tone="#bf5af2" label={t('cpStaff')} onClick={() => setPanel('staff')} />}
           {(cashier || can('settings.edit')) && <Tile icon="devices" tone="#5e5ce6" label={t('cpDevices')} onClick={() => setPanel('devices')} />}
-          {OFFLINE && (cashier || can('settings.edit')) && <Tile icon="phone" tone="#1fb89a" label={t('phones')} onClick={() => setPanel('phones')} />}
+          {boot.phones && (cashier || can('settings.edit')) && <Tile icon="phone" tone="#1fb89a" label={t('phones')} onClick={() => setPanel('phones')} />}
           {/* Офлайн-версия: меню, цены, сотрудники и отчёты — в бэк-офисе, вход по логину и паролю */}
           {ON_MAIN && desktop?.openPanel && can('settings.edit') && <Tile icon="report" tone="#5b45e0" label={t('backOffice')} onClick={() => void desktop!.openPanel!()} />}
           {ON_MAIN && desktop?.backupStatus && can('settings.edit') && <Tile icon="archive" tone="#22b866" label={t('bkTitle')} onClick={() => setPanel('backup')} />}
