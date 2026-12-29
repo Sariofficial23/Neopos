@@ -379,10 +379,20 @@ type Link = typeof telegramLinks.$inferSelect
 /** Сообщение не ушло из-за связи с Telegram: запись остаётся неотмеченной, попробуем позже. */
 class SendError extends Error {}
 
+/** Появились ли изменения, о которых рассылка ещё не знает (после запуска — считаем, что да). */
+let changed = true
+export const telegramChanged = () => {
+  changed = true
+}
+
 /**
  * Раз в полминуты сервер смотрит журнал действий и рассылает то, о чём ещё не сообщал.
  * Отметка «сообщено» хранится в самой записи журнала, поэтому повторов нет ни после перезапуска,
  * ни когда главный терминал заведения присылает продажи с опозданием.
+ *
+ * В базу ходим, только если с прошлого раза что-то записали, и раз в час с 9 до 12 — за утренней
+ * сводкой. Бесплатная база Neon засыпает без запросов, а её часы работы в месяц ограничены:
+ * постоянный опрос израсходовал бы их за три недели.
  */
 export function startTelegramNotifier(db: DB, log: { info: (m: string) => void; warn: (m: string) => void }) {
   if (!TOKEN() || process.env.NEOPOS_LOCAL === '1') return
@@ -427,6 +437,8 @@ export function startTelegramNotifier(db: DB, log: { info: (m: string) => void; 
         )
         .orderBy(asc(auditLog.createdAt))
         .limit(200)
+      // Прочитали не всё — продолжим в следующий проход.
+      if (rows.length === 200) changed = true
       let alerts = 0
       for (const { a, userName, number, tableName } of rows) {
         const d = a.data as Record<string, unknown>
@@ -494,13 +506,26 @@ export function startTelegramNotifier(db: DB, log: { info: (m: string) => void; 
     }
   }
 
+  let lastHour = -1
+  let failures = 0
+  let retryAt = 0
   setInterval(() => {
-    if (busy) return
+    if (busy || Date.now() < retryAt) return
+    const hour = new Date(Date.now() + TASHKENT).getUTCHours()
+    const morning = hour >= 9 && hour <= 12 && hour !== lastHour
+    if (!changed && !morning) return
+    lastHour = hour
+    changed = false
     busy = true
     tick()
-      .then(() => (state.notifier = 'on'))
+      .then(() => {
+        state.notifier = 'on'
+        failures = 0
+      })
       .catch((err) => {
-        // Сбой связи: отметки «сообщено» не ставились, попробуем в следующий раз.
+        // Сбой связи: отметки «сообщено» не ставились. Повторяем всё реже (до раза в час), чтобы не будить базу впустую.
+        changed = true
+        retryAt = Date.now() + Math.min(3600_000, every * 2 ** ++failures)
         state.notifier = `error: ${err instanceof Error ? err.message : 'error'}`
         log.warn(`telegram: рассылка не прошла — ${err instanceof Error ? err.message : 'ошибка'}`)
       })
