@@ -40,8 +40,11 @@ const migrationsFolder = join(tmp, 'server', 'drizzle')
 
 let url = ''
 if (!tryDir) {
-  const typed = await secret('Вставьте строку подключения из Neon и нажмите Enter (она не будет видна): ')
-  url = typed.match(/postgres(?:ql)?:\/\/[^\s'"\x1b]+/)?.[0] ?? ''
+  const find = (text) => text.match(/postgres(?:ql)?:\/\/[^\s'"\x1b]+/)?.[0] ?? ''
+  // Вставка в терминал срабатывает не у всех, поэтому строку можно просто скопировать: её возьмём из буфера обмена.
+  const clipboard = () => { try { return execFileSync('powershell', ['-NoProfile', '-Command', 'Get-Clipboard -Raw'], { encoding: 'utf8' }) } catch { return '' } }
+  url = find(await secret('Скопируйте строку в Neon (Connect) и нажмите здесь Enter: ')) || find(clipboard())
+  if (url) console.log('Строка получена, переношу данные. Это займёт до минуты…')
   if (!url || !/\.neon\.tech$/.test(new URL(url).hostname)) stop('Это не строка подключения Neon. Она начинается с postgresql:// — скопируйте её кнопкой Connect.')
 }
 
