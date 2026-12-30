@@ -456,6 +456,7 @@ const dict = {
   'ph.app': { uz: 'NeoPos Ofitsiant', ru: 'NeoPos Официант' },
   'ph.joinTitle': { uz: 'Telefonni kassaga ulang', ru: 'Подключите телефон к кассе' },
   'ph.joinHint': { uz: 'Kassada: ☰ → «Ofitsiant telefonlari». Kamerani QR kodga tuting yoki kodni kiriting.', ru: 'На кассе: ☰ → «Телефоны официантов». Наведите камеру на QR-код или введите код.' },
+  'ph.getApp': { uz: 'Android ilovasini yuklab olish', ru: 'Скачать приложение для Android' },
   'ph.erase': { uz: 'O‘chirish', ru: 'Стереть' },
   'ph.offline': OFFLINE
     ? { uz: 'Kassa bilan aloqa yo‘q. Wi‑Fi ni tekshiring.', ru: 'Нет связи с кассой. Проверьте Wi‑Fi.' }

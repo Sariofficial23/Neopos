@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "uz.neopos.waiter",
+      "sha256_cert_fingerprints": ["9B:2A:B1:D0:05:F1:DE:5C:61:1B:5D:CA:08:69:F9:52:EE:A5:CB:78:02:A3:CA:0F:C6:1E:51:AF:BA:7B:BE:9F"]
+    }
+  }
+]

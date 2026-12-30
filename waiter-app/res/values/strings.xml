@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">NeoPos Ofitsiant</string>
+    <string name="title">Telefonni kassaga ulang</string>
+    <string name="hint">Kassada ☰ → «Ofitsiant telefonlari» oynasini oching va kodni kiriting.</string>
+    <string name="connect">Ulash</string>
+    <string name="searching">Kassa Wi‑Fi tarmog‘idan qidirilmoqda…</string>
+    <string name="opening">Ochilmoqda…</string>
+    <string name="bad_code">Kod 6 yoki 8 ta raqamdan iborat.</string>
+    <string name="not_found">Kassa topilmadi. Telefon kassa bilan bitta Wi‑Fi tarmog‘ida ekanini va kassa yoqilganini tekshiring.</string>
+    <string name="choose">Qaysi kassa?</string>
+    <string name="lost">Kassa bilan aloqa yo‘q</string>
+    <string name="lost_lan">Telefon kassa bilan bitta Wi‑Fi tarmog‘ida ekanini va kassa yoqilganini tekshiring. Aloqa tiklansa, ilova o‘zi ulanadi.</string>
+    <string name="lost_web">Internetni tekshiring. Aloqa tiklansa, ilova o‘zi ulanadi.</string>
+    <string name="retry">Qayta urinish</string>
+    <string name="other">Boshqa kassaga ulash</string>
+    <string name="other_sure">Telefon bu kassadan uziladi. Yangi kod kerak bo‘ladi.</string>
+    <string name="yes">Ha</string>
+    <string name="no">Yo‘q</string>
+</resources>

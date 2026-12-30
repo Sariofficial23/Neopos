@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">NeoPos Официант</string>
+    <string name="title">Подключите телефон к кассе</string>
+    <string name="hint">На кассе откройте ☰ → «Телефоны официантов» и введите код оттуда.</string>
+    <string name="connect">Подключить</string>
+    <string name="searching">Ищем кассу в Wi‑Fi…</string>
+    <string name="opening">Открываем…</string>
+    <string name="bad_code">В коде 6 или 8 цифр.</string>
+    <string name="not_found">Касса не найдена. Проверьте, что телефон в том же Wi‑Fi, что и касса, и что касса включена.</string>
+    <string name="choose">Какая касса?</string>
+    <string name="lost">Нет связи с кассой</string>
+    <string name="lost_lan">Проверьте, что телефон в том же Wi‑Fi, что и касса, и что касса включена. Когда связь появится, приложение подключится само.</string>
+    <string name="lost_web">Проверьте интернет. Когда связь появится, приложение подключится само.</string>
+    <string name="retry">Повторить</string>
+    <string name="other">Подключить к другой кассе</string>
+    <string name="other_sure">Телефон отключится от этой кассы. Понадобится новый код.</string>
+    <string name="yes">Да</string>
+    <string name="no">Нет</string>
+</resources>

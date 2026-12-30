@@ -92,6 +92,7 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 340px; margin: 0 auto; padding: 0 26px 16px; }
 .pad button { height: clamp(54px, 10vh, 76px); border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); font-size: 28px; font-weight: 500; text-align: center; }
 .pad .e { background: none; box-shadow: none; }
+.app-link { display: block; width: fit-content; margin: 0 auto; padding: 14px 20px; color: var(--npd); font-size: 16px; font-weight: 500; }
 
 .veil { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-end; justify-content: center; background: rgb(0 0 0 / .6); }
 .sheet { width: 100%; max-width: 560px; max-height: 90%; overflow-y: auto; padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; background: var(--page); }

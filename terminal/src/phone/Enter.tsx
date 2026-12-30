@@ -7,6 +7,16 @@ import { call, codeOf } from './store'
 /** Через интернет код длиннее (server/src/routes/phones.ts) */
 const CODE_LEN = OFFLINE ? 6 : 8
 const PIN_LEN = 4
+/** Android-приложение (waiter-app) добавляет к имени браузера NeoPosWaiter: ему ссылка на само себя не нужна. */
+const CAN_INSTALL = /Android/.test(navigator.userAgent) && !/NeoPosWaiter/.test(navigator.userAgent)
+
+const GetApp = ({ t }: { t: T }) =>
+  CAN_INSTALL ? (
+    <a className="app-link" href="/NeoPos-Ofitsiant.apk" download>
+      {t('ph.getApp')}
+    </a>
+  ) : null
+
 /** Код из QR: адрес вида /phone#123456 */
 const linkCode = () => /^#(\d+)$/.exec(window.location.hash)?.[1] ?? ''
 
@@ -71,6 +81,7 @@ export function Join({ t, tErr, onDone }: { t: T; tErr: (c: string) => string; o
           {error}
         </div>
         <Pad onDigit={press} onErase={() => setCode((c) => c.slice(0, -1))} erase={t('ph.erase')} />
+        <GetApp t={t} />
       </div>
     </main>
   )
@@ -130,6 +141,7 @@ export function Login({ t, tErr, venue, onToken, onLost }: LoginProps) {
           {error}
         </div>
         <Pad onDigit={press} onErase={erase} erase={t('ph.erase')} />
+        <GetApp t={t} />
       </div>
     </main>
   )

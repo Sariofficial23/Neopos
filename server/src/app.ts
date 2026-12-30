@@ -152,6 +152,7 @@ const MIME: Record<string, string> = {
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
   '.woff2': 'font/woff2',
+  '.apk': 'application/vnd.android.package-archive',
 }
 
 /**
@@ -176,8 +177,8 @@ function serveScreens(app: FastifyInstance, kassaDir?: string, panelDir?: string
     const ext = extname(file).toLowerCase()
     return reply
       .header('Content-Type', MIME[ext] ?? 'application/octet-stream')
-      // Файлы с отпечатком в имени не меняются; саму страницу всегда берём свежую.
-      .header('Cache-Control', ext === '.html' ? 'no-store' : 'public, max-age=31536000, immutable')
+      // Файлы с отпечатком в имени не меняются; саму страницу и приложение для телефона всегда берём свежими.
+      .header('Cache-Control', ext === '.html' || ext === '.apk' ? 'no-store' : 'public, max-age=31536000, immutable')
       .send(readFileSync(file))
   })
 }
