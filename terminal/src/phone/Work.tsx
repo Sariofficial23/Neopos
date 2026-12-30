@@ -7,7 +7,7 @@ import { call, codeOf, draftOf, linesTotal, merge, newLines, unsure, useJobs, us
 
 type Screen = { name: 'hall' } | { name: 'menu' | 'order'; table: Table } | { name: 'done'; table: Table; jobs: string[] }
 type Sheet = { kind: 'guests'; table: Table } | { kind: 'receipts'; table: Table; list: OpenReceipt[] } | { kind: 'comment'; index: number }
-type Open = { receipts: OpenReceipt[]; busyTables: string[] }
+type Open = { rev?: string; receipts: OpenReceipt[]; busyTables: string[] }
 
 const HALL: Screen = { name: 'hall' }
 const failedPart = (v?: JobView) => !!v?.done && v.parts.some((p) => p.error != null)
@@ -87,8 +87,19 @@ export function Work({ boot, lang, t, tErr, reload, onLogout }: Props) {
   useEffect(() => {
     void refresh()
     const timer = window.setInterval(() => void refresh(), 5000)
-    return () => window.clearInterval(timer)
+    // Достали телефон из кармана — сразу свежие данные.
+    const back = () => document.visibilityState === 'visible' && void refresh()
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', back)
+    }
   }, [refresh])
+  // Меню, стоп-лист или настройки поменяли — забираем их сразу, а не ждём общего обновления.
+  const stale = !!open.rev && open.rev !== boot.rev
+  useEffect(() => {
+    if (stale) void reload()
+  }, [stale, open.rev, boot.rev, reload])
   useEffect(() => {
     if (!receiptId || !tableId) return
     let alive = true

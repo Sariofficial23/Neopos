@@ -16,6 +16,7 @@ import { addCustomerOperation, cancelReceiptDebt, customerOf } from './customers
 import { adjustStockForReceipt } from '../stock.js'
 import { assertCardNotNeeded, findByKey, staffKey } from '../staffKey.js'
 import { approve, billMinutes, shareOf, wasBilled } from './approval.js'
+import { revOf } from '../rev.js'
 import { askGuestsOf, autoLogoutOf, billAlertOf, blindCloseOf, dayStartOf, openingCheckOf } from './settings.js'
 import { isLocal, numberBase } from './sync.js'
 import { phoneRoutes } from './phones.js'
@@ -280,6 +281,8 @@ export function posRoutes(app: FastifyInstance, db: DB) {
 
   app.get('/api/pos/bootstrap', pos, async (req) => {
     const tenantId = req.auth.tenantId
+    // До чтения данных: изменится что-то по ходу — касса заметит и перечитает ещё раз.
+    const rev = revOf(tenantId)
     const live = <T extends { tenantId: unknown; deletedAt: unknown }>(t: T) =>
       and(eq(t.tenantId as never, tenantId), isNull(t.deletedAt as never))
     const [tenant] = await db
@@ -302,6 +305,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
     const collator = new Intl.Collator('ru', { numeric: true })
     tableRows.sort((a, b) => collator.compare(a.name, b.name))
     return {
+      rev,
       venue: tenant.name,
       print: printSettings(tenant.settings),
       printers: await listPrinters(db, tenantId),
@@ -745,7 +749,7 @@ export function posRoutes(app: FastifyInstance, db: DB) {
       .select({ tableId: receipts.tableId })
       .from(receipts)
       .where(and(eq(receipts.tenantId, tenantId), eq(receipts.status, 'open')))
-    return { receipts: rows, busyTables: busy.map((b) => b.tableId).filter(Boolean) }
+    return { rev: revOf(tenantId), receipts: rows, busyTables: busy.map((b) => b.tableId).filter(Boolean) }
   })
 
   app.post('/api/pos/receipts', pos, async (req) => {

@@ -75,6 +75,20 @@ try {
   ok('phone cannot take the print queue', (await j('GET', '/print/next', null, phone.deviceToken)).s === 403)
   ok('stranger cannot take the print queue', (await j('GET', '/print/next')).s === 401 && (await j('GET', '/print/next', null, waiter)).s === 401)
 
+  // ── Меню изменили — номер настроек у этого заведения новый, у чужого прежний ──
+  const revs = async () => [(await j('GET', '/pos/receipts', null, waiter)).rev, (await j('GET', '/pos/receipts', null, b.cashier)).rev]
+  const before = await revs()
+  ok('nothing changed: phone does not reload the menu', !!before[0] && before[0] === (await j('GET', '/pos/bootstrap', null, waiter)).rev && (await revs()).join() === before.join())
+  const dish = (await j('POST', '/products', { name: { uz: 'Yangi', ru: 'Новое' }, price: 1000 }, a.panel)).id
+  await wait(50)
+  const after = await revs()
+  const menu = await j('GET', '/pos/bootstrap', null, waiter)
+  ok('new dish: phone sees the change and gets the dish', after[0] !== before[0] && menu.rev === after[0] && menu.products.some((p) => p.id === dish))
+  ok('another venue is not touched', after[1] === before[1])
+  await j('POST', '/pos/printers', { name: 'Oshxona', ip: '127.0.0.1', port: 9100, width: 80, departmentIds: [], receipts: false, active: false }, a.panel)
+  await wait(50)
+  ok('printer settings changed: everyone reloads them', (await revs())[0] !== after[0])
+
   // ── Две кассы и чужое заведение ждут одновременно: печатает только первая касса своего ──
   const stop = new AbortController()
   const first = j('GET', '/print/next', null, a.kassas[0])

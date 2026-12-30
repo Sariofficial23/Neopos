@@ -21,8 +21,9 @@ export function BillTag({ r, className }: { r: OpenReceipt; className: string })
  * столы — плоские плитки: серые свободные, фиолетовые занятые (официант и сумма).
  */
 export function Hall({ onOpen, onMenu, hallId, setHallId }: { hallId: string; setHallId: (id: string) => void; onOpen: (r: Receipt) => void; onMenu: () => void }) {
-  const { boot, t, lang, fail } = useApp()
+  const { boot, t, lang, fail, reloadBoot } = useApp()
   const [open, setOpen] = useState<OpenReceipt[]>([])
+  const [rev, setRev] = useState<string>()
   const [busyTables, setBusyTables] = useState<string[]>([])
   const [dialog, setDialog] = useState<'type' | 'receipts' | null>(null)
   const [guestsFor, setGuestsFor] = useState<{ id: string; name: string } | null>(null)
@@ -32,7 +33,8 @@ export function Hall({ onOpen, onMenu, hallId, setHallId }: { hallId: string; se
 
   const refresh = useCallback(async () => {
     try {
-      const r = await api<{ receipts: OpenReceipt[]; busyTables: string[] }>('/pos/receipts')
+      const r = await api<{ rev?: string; receipts: OpenReceipt[]; busyTables: string[] }>('/pos/receipts')
+      setRev(r.rev)
       setOpen(r.receipts)
       setBusyTables(r.busyTables)
     } catch {
@@ -46,6 +48,12 @@ export function Hall({ onOpen, onMenu, hallId, setHallId }: { hallId: string; se
     const id = window.setInterval(() => void refresh(), 5000)
     return () => window.clearInterval(id)
   }, [refresh])
+
+  // Меню или настройки поменяли в панели или на другой кассе — перечитываем сами, без кнопки «Обновить».
+  const stale = !!rev && rev !== boot.rev
+  useEffect(() => {
+    if (stale) void reloadBoot()
+  }, [stale, rev, boot.rev, reloadBoot])
 
   const hall = boot.halls.find((h) => h.id === hallId) ?? boot.halls[0]
   // За столом может быть несколько чеков (после «Разделить счёт»): показываем первый, остальные — по выбору.

@@ -63,11 +63,13 @@ function Session({ lang: before, onLogout }: { lang: Lang; onLogout: () => void 
     }
   }, [])
   // Меню, стоп-лист и смена меняются на кассе — телефон узнаёт о них сам.
+  // Об изменениях во время работы экран столов узнаёт раньше (Work.tsx), а пока смены нет — спрашиваем чаще.
+  const working = !!boot?.shift
   useEffect(() => {
     void reload()
-    const timer = window.setInterval(() => void reload(), 30_000)
+    const timer = window.setInterval(() => void reload(), working ? 30_000 : 5000)
     return () => window.clearInterval(timer)
-  }, [reload])
+  }, [reload, working])
 
   // Телефон не должен оставаться открытым под чужим именем: срок тот же, что на кассе.
   const minutes = boot?.autoLogoutMinutes ?? 5

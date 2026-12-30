@@ -30,6 +30,7 @@ import { posRoutes } from './routes/pos.js'
 import { reportRoutes } from './routes/reports.js'
 import { settingsRoutes } from './routes/settings.js'
 import { staffRoutes } from './routes/staff.js'
+import { trackRev } from './rev.js'
 
 export type AppOptions = { kassaDir?: string; panelDir?: string; /** Открытый ключ поддержки; свой — только в тестах */ supportKey?: string; /** Часы сервера; свои — только в тестах */ clock?: ClockSource }
 
@@ -68,6 +69,7 @@ export async function buildApp(db: DB, opts: AppOptions = {}) {
   })
 
   if (offline) clockGuard(app, db, opts.clock)
+  trackRev(app)
   // Рассылка в Telegram смотрит в базу только после изменений (см. startTelegramNotifier).
   if (!offline)
     app.addHook('onResponse', async (req, reply) => {

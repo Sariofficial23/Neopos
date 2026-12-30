@@ -99,6 +99,8 @@ export type L10n = { uz: string; ru: string }
 export type Lang = 'uz' | 'ru'
 
 export type Boot = {
+  /** Номер настроек: у списка чеков другой — меню или настройки изменились */
+  rev?: string
   venue: string
   print: {
     address: string
